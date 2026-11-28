@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import shutil
+from typing import Any, TypedDict, cast
 
 import numpy as np
 
@@ -88,6 +89,54 @@ _EVALUATION_SEARCH_STREAMS = {
 }
 
 
+class EpochMetrics(TypedDict):
+    epoch: int
+    cross_entropy: float
+    r_squared: float | None
+    mse: float
+
+
+class SelfPlayIteration(TypedDict):
+    new_rows: int
+    training_rows: int
+    loss: list[float]
+    r_squared: list[float | None]
+    mse: list[float]
+    epoch_metrics: list[EpochMetrics]
+
+
+class EvaluationGame(TypedDict):
+    initial_state: state.SheetStates
+    model_throws: list[state.Throw]
+    greedy_throws: list[state.Throw]
+    model_score: float
+    greedy_score: float
+
+
+class EvaluationRecord(TypedDict):
+    run: str
+    group: str
+    model_team: int
+    model_turns: tuple[int, ...]
+    games: list[EvaluationGame]
+
+
+class EvaluationSummary(TypedDict):
+    run: str
+    group: str
+    model_team: int
+    num_states: int
+    average_model_score: float
+    average_greedy_score: float
+    average_advantage: float
+    advantage_standard_error: float
+    advantage_ci95_low: float
+    advantage_ci95_high: float
+    win_rate: float
+    tie_rate: float
+    loss_rate: float
+
+
 def _evaluation_search_seed(seed: int, stream: str) -> int:
     """Return a stable grid-search seed for a paired evaluation stream."""
     try:
@@ -110,7 +159,7 @@ def _choose_throw(
     exact_score,
     perturbed_score,
     perturbations: ThrowPerturbations,
-    robust_top_fraction: float,
+    robust_top_fraction: float | None,
 ) -> state.Throws:
     candidates, tiled_states = searcher.get_throws_for_num_sims(
         team=team, sheet_states=sheet_states
@@ -391,12 +440,12 @@ def train_from_weights(
     *,
     config: SelfPlayConfig,
     seed: int,
-) -> tuple[object, dataset.Normalizer, list[dict[str, float | int | None]]]:
+) -> tuple[object, dataset.Normalizer, list[EpochMetrics]]:
     """Train in-place from the supplied checkpoint using the old schedule."""
     training_data = data.training_data()
     loss = nn.SoftmaxCrossEntropyLoss()
     targets = np.asarray(data.final_scores, dtype=float)
-    epoch_metrics = []
+    epoch_metrics: list[EpochMetrics] = []
     for iteration in range(config.training_iterations):
         learning_rate = config.learning_rate * (
             0.5 * (1.0 + np.cos(np.pi * iteration / config.training_iterations))
@@ -469,7 +518,7 @@ def run_self_play(
     resume_from: int | None = None,
     weights_dir: str | Path | None = None,
     notebook_parameters: dict | None = None,
-) -> dict[int, dict[str, object]]:
+) -> dict[int, SelfPlayIteration]:
     """Run self-play, retaining datasets in artifact_dir and weights in weights_dir."""
     artifact_dir = Path(artifact_dir)
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -604,7 +653,7 @@ def run_self_play(
             config.num_stones_per_side,
         )
 
-    results = {}
+    results: dict[int, SelfPlayIteration] = {}
     for i in range(start, config.num_iterations + 1):
         rng = np.random.default_rng(seed + i)
         generated = generate_training_batch(
@@ -623,7 +672,7 @@ def run_self_play(
             weights_dir / "checkpoints" if weights_dir is not None else artifact_dir
         )
         seq.write_model(checkpoint_dir / f"m_{i}.npz", model, normalizer)
-        record = {
+        record: SelfPlayIteration = {
             "new_rows": generated.final_scores.size,
             "training_rows": combined.final_scores.size,
             "loss": losses,
@@ -705,7 +754,7 @@ def _greedy_grid_throw(sheet_states, searcher):
 def _evaluate_policy_group(
     initial_states: state.SheetStates,
     model,
-    normalizer: dataset.Normalizer,
+    normalizer: dataset.Normalizer | None,
     *,
     model_turns: frozenset[int],
     model_team: int,
@@ -731,7 +780,7 @@ def _evaluate_policy_group(
 def _rollout_policy_group(
     initial_states: state.SheetStates,
     model,
-    normalizer: dataset.Normalizer,
+    normalizer: dataset.Normalizer | None,
     *,
     model_turns: frozenset[int],
     model_team: int,
@@ -778,7 +827,7 @@ def evaluate_checkpoints_against_greedy_with_games(
     max_stones: int = 10,
     states: state.SheetStates | None = None,
     parity_states: state.SheetStates | None = None,
-) -> list[dict[str, object]]:
+) -> list[EvaluationRecord]:
     """Return paired game states, throws, and scores for interactive replay.
 
     Existing single-turn groups use states through turn 6, and the added
@@ -835,7 +884,7 @@ def evaluate_checkpoints_against_greedy_with_games(
         ),
     )
 
-    greedy_results = {}
+    greedy_results: dict[str, tuple[np.ndarray, list[list[state.Throw]]]] = {}
     for baseline_name, model_team, group_states in (
         ("single_odd", 0, first_half),
         ("single_even", 1, second_half),
@@ -853,9 +902,11 @@ def evaluate_checkpoints_against_greedy_with_games(
             record_throws=True,
             search_seed=_evaluation_search_seed(seed, baseline_name),
         )
+        if throws is None:
+            raise RuntimeError("throw history missing from recorded greedy rollout")
         greedy_results[baseline_name] = (scores, throws)
 
-    records: list[dict[str, object]] = []
+    records: list[EvaluationRecord] = []
     for run_name, checkpoint_path in checkpoint_paths.items():
         model, normalizer = seq.load_model(checkpoint_path)
         for group_name, model_turns, model_team, group_states, baseline_name in groups:
@@ -871,21 +922,23 @@ def evaluate_checkpoints_against_greedy_with_games(
                 search_seed=_evaluation_search_seed(seed, baseline_name),
             )
             greedy_scores, greedy_throws = greedy_results[baseline_name]
+            if model_throws is None:
+                raise RuntimeError("throw history missing from recorded model rollout")
             records.append({
                 "run": run_name,
                 "group": group_name,
                 "model_team": model_team,
                 "model_turns": tuple(sorted(model_turns)),
                 "games": [
-                    {
-                        "initial_state": state.take_sheet_states(
+                    EvaluationGame(
+                        initial_state=state.take_sheet_states(
                             group_states, np.array([game_index])
                         ),
-                        "model_throws": model_throws[game_index],
-                        "greedy_throws": greedy_throws[game_index],
-                        "model_score": float(model_scores[game_index]),
-                        "greedy_score": float(greedy_scores[game_index]),
-                    }
+                        model_throws=model_throws[game_index],
+                        greedy_throws=greedy_throws[game_index],
+                        model_score=float(model_scores[game_index]),
+                        greedy_score=float(greedy_scores[game_index]),
+                    )
                     for game_index in range(len(model_scores))
                 ],
             })
@@ -893,10 +946,10 @@ def evaluate_checkpoints_against_greedy_with_games(
 
 
 def summarize_evaluation_games(
-    records: list[dict[str, object]],
-) -> list[dict[str, float | int | str]]:
+    records: list[EvaluationRecord],
+) -> list[EvaluationSummary]:
     """Summarize the per-game records returned by the paired replay evaluation."""
-    summaries = []
+    summaries: list[EvaluationSummary] = []
     for record in records:
         games = record["games"]
         model_scores = np.asarray([game["model_score"] for game in games], dtype=float)
@@ -924,7 +977,7 @@ def summarize_evaluation_games(
 
 def save_evaluation_games(
     path: str | Path,
-    records: list[dict[str, object]],
+    records: list[EvaluationRecord],
     *,
     parameters: dict[str, object],
 ) -> None:
@@ -958,12 +1011,10 @@ def save_evaluation_games(
                 [get_array(states) for states in initial_states]
             )
 
-        archive[prefix + "model_score"] = np.asarray(
-            [game["model_score"] for game in games], dtype=float
-        )
-        archive[prefix + "greedy_score"] = np.asarray(
-            [game["greedy_score"] for game in games], dtype=float
-        )
+        for score_key in ("model_score", "greedy_score"):
+            archive[prefix + score_key] = np.asarray(
+                [game[score_key] for game in games], dtype=float
+            )
         for policy_key in ("model_throws", "greedy_throws"):
             throws = [game[policy_key] for game in games]
             for field in ("angle_deg", "speed", "turn", "y_val", "team"):
@@ -978,7 +1029,8 @@ def save_evaluation_games(
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, metadata_json=np.asarray(json.dumps(metadata)), **archive)
+    savez_compressed = cast(Any, np.savez_compressed)
+    savez_compressed(path, metadata_json=np.asarray(json.dumps(metadata)), **archive)
 
 
 def load_evaluation_games(path: str | Path) -> list[dict[str, object]]:
