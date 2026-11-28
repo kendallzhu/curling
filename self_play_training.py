@@ -74,6 +74,23 @@ def _copy_initial_training_stats(
 _pad_states = curling_nn.pad_sheet_states
 
 
+_EVALUATION_SEARCH_STREAMS = {
+    "single_odd": 1,
+    "single_even": 2,
+    "parity_odd": 3,
+    "parity_even": 4,
+}
+
+
+def _evaluation_search_seed(seed: int, stream: str) -> int:
+    """Return a stable grid-search seed for a paired evaluation stream."""
+    try:
+        stream_id = _EVALUATION_SEARCH_STREAMS[stream]
+    except KeyError as error:
+        raise ValueError(f"unknown evaluation search stream: {stream}") from error
+    return int(np.random.SeedSequence([seed, stream_id]).generate_state(1)[0])
+
+
 def _model_scores(model, normalizer, sheet_states, max_stones: int) -> np.ndarray:
     features = seq.raw_padded_sheet_state_features(sheet_states, max_stones)
     outputs = model.run(normalizer.normalize(features)[:, :, None])
@@ -528,6 +545,7 @@ def _evaluate_policy_group(
     model_team: int,
     grid_size: tuple[int, int, int],
     max_stones: int,
+    search_seed: int = 0,
 ) -> np.ndarray:
     """Roll out one half of the paired evaluation from fixed initial states."""
     scores, _ = _rollout_policy_group(
@@ -539,6 +557,7 @@ def _evaluate_policy_group(
         grid_size=grid_size,
         max_stones=max_stones,
         record_throws=False,
+        search_seed=search_seed,
     )
     return scores
 
@@ -555,12 +574,13 @@ def _rollout_policy_group(
     record_throws: bool,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
     perturbation_seed: int = 0,
+    search_seed: int = 0,
 ) -> tuple[np.ndarray, list[list[state.Throw]] | None]:
     """Roll out a policy group and optionally retain each game's throws."""
     # Fixed seed gives every policy the same noise draw per game and turn.
     perturbation_rng = np.random.default_rng(perturbation_seed)
     current = initial_states
-    searcher = ThrowsGridSearcher(*grid_size)
+    searcher = ThrowsGridSearcher(*grid_size, rng=np.random.default_rng(search_seed))
     throw_history = [[] for _ in range(initial_states.x.shape[0])] if record_throws else None
     # The supplied state contains all stones from earlier turns. This also
     # lets parity evaluations start before turn 6 while preserving the existing
@@ -665,6 +685,7 @@ def evaluate_checkpoints_against_greedy_with_games(
             grid_size=grid_size,
             max_stones=max_stones,
             record_throws=True,
+            search_seed=_evaluation_search_seed(seed, baseline_name),
         )
         greedy_results[baseline_name] = (scores, throws)
 
@@ -681,6 +702,7 @@ def evaluate_checkpoints_against_greedy_with_games(
                 grid_size=grid_size,
                 max_stones=max_stones,
                 record_throws=True,
+                search_seed=_evaluation_search_seed(seed, baseline_name),
             )
             greedy_scores, greedy_throws = greedy_results[baseline_name]
             records.append({
@@ -1069,6 +1091,7 @@ def evaluate_checkpoints_against_greedy(
             model_team=0,
             grid_size=grid_size,
             max_stones=max_stones,
+            search_seed=_evaluation_search_seed(seed, "single_odd"),
         ),
         1: _evaluate_policy_group(
             second_half,
@@ -1078,6 +1101,7 @@ def evaluate_checkpoints_against_greedy(
             model_team=1,
             grid_size=grid_size,
             max_stones=max_stones,
+            search_seed=_evaluation_search_seed(seed, "single_even"),
         ),
     }
     groups = (
@@ -1090,6 +1114,7 @@ def evaluate_checkpoints_against_greedy(
     for run_name, checkpoint_path in checkpoint_paths.items():
         model, normalizer = seq.load_model(checkpoint_path)
         for group, model_turns, model_team, group_states in groups:
+            baseline_stream = "single_odd" if model_team == 0 else "single_even"
             model_scores = _evaluate_policy_group(
                 group_states,
                 model,
@@ -1098,6 +1123,7 @@ def evaluate_checkpoints_against_greedy(
                 model_team=model_team,
                 grid_size=grid_size,
                 max_stones=max_stones,
+                search_seed=_evaluation_search_seed(seed, baseline_stream),
             )
             baseline = greedy_scores[model_team]
             differences = model_scores - baseline
