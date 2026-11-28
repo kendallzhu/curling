@@ -1,0 +1,457 @@
+{
+  "experiment": "round9_2k_v5_start6 matched-randomness grid comparison",
+  "checkpoint": "weights/self_play/round9_2k_v5_start6/checkpoints/m_12.npz",
+  "source_initial_states_archive": "weights/self_play/round9_2k_v5_start6/stats/self_play_evaluation_games_with_parity.npz",
+  "seed": 2026,
+  "num_states": 200,
+  "games_per_group": 100,
+  "max_stones": 10,
+  "matched_randomness": {
+    "starting_states": "same archived initial boards at every grid size",
+    "grid_search": "same seed-derived RNG stream per policy group; model and greedy baseline share that stream",
+    "throw_perturbations": "same perturbation RNG seed per rollout at every grid size"
+  },
+  "grid_sizes": [
+    {
+      "grid_size": [
+        10,
+        10,
+        4
+      ],
+      "candidate_throws_per_search": 1200,
+      "elapsed_seconds": 460.33368644200164,
+      "groups": [
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_7",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.21,
+          "average_greedy_score": -1.25,
+          "average_advantage": 0.04,
+          "advantage_standard_error": 0.17228118899290218,
+          "advantage_ci95_low": -0.2976711304260883,
+          "advantage_ci95_high": 0.37767113042608824,
+          "win_rate": 0.38,
+          "tie_rate": 0.37,
+          "loss_rate": 0.25
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.17,
+          "average_greedy_score": -1.25,
+          "average_advantage": 0.08,
+          "advantage_standard_error": 0.15870689584223735,
+          "advantage_ci95_low": -0.23106551585078516,
+          "advantage_ci95_high": 0.3910655158507852,
+          "win_rate": 0.4,
+          "tie_rate": 0.35,
+          "loss_rate": 0.25
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 1.01,
+          "average_greedy_score": 1.22,
+          "average_advantage": -0.21,
+          "advantage_standard_error": 0.1671477904083205,
+          "advantage_ci95_low": -0.5376096692003082,
+          "advantage_ci95_high": 0.11760966920030821,
+          "win_rate": 0.24,
+          "tie_rate": 0.43,
+          "loss_rate": 0.33
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_7_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.09,
+          "average_greedy_score": -1.18,
+          "average_advantage": 0.09,
+          "advantage_standard_error": 0.19801795653705528,
+          "advantage_ci95_low": -0.2981151948126284,
+          "advantage_ci95_high": 0.4781151948126283,
+          "win_rate": 0.38,
+          "tie_rate": 0.35,
+          "loss_rate": 0.27
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_6_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 1.22,
+          "average_greedy_score": 1.54,
+          "average_advantage": -0.32,
+          "advantage_standard_error": 0.18525439784035336,
+          "advantage_ci95_low": -0.6830986197670925,
+          "advantage_ci95_high": 0.04309861976709256,
+          "win_rate": 0.21,
+          "tie_rate": 0.35,
+          "loss_rate": 0.44
+        }
+      ]
+    },
+    {
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "candidate_throws_per_search": 576,
+      "elapsed_seconds": 155.48729221699978,
+      "groups": [
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_7",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.36,
+          "average_greedy_score": -1.3,
+          "average_advantage": -0.06,
+          "advantage_standard_error": 0.1785576329447394,
+          "advantage_ci95_low": -0.4099729605716892,
+          "advantage_ci95_high": 0.2899729605716892,
+          "win_rate": 0.31,
+          "tie_rate": 0.38,
+          "loss_rate": 0.31
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.07,
+          "average_greedy_score": -1.3,
+          "average_advantage": 0.23,
+          "advantage_standard_error": 0.1692854859625472,
+          "advantage_ci95_low": -0.10179955248659248,
+          "advantage_ci95_high": 0.5617995524865925,
+          "win_rate": 0.29,
+          "tie_rate": 0.53,
+          "loss_rate": 0.18
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 1.04,
+          "average_greedy_score": 1.23,
+          "average_advantage": -0.19,
+          "advantage_standard_error": 0.17331876395645662,
+          "advantage_ci95_low": -0.529704777354655,
+          "advantage_ci95_high": 0.14970477735465498,
+          "win_rate": 0.27,
+          "tie_rate": 0.41,
+          "loss_rate": 0.32
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_7_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.17,
+          "average_greedy_score": -1.51,
+          "average_advantage": 0.34,
+          "advantage_standard_error": 0.18652592096520842,
+          "advantage_ci95_low": -0.0255908050918085,
+          "advantage_ci95_high": 0.7055908050918085,
+          "win_rate": 0.46,
+          "tie_rate": 0.35,
+          "loss_rate": 0.19
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_6_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 1.15,
+          "average_greedy_score": 1.04,
+          "average_advantage": 0.11,
+          "advantage_standard_error": 0.2088424083253962,
+          "advantage_ci95_low": -0.29933112031777653,
+          "advantage_ci95_high": 0.5193311203177765,
+          "win_rate": 0.37,
+          "tie_rate": 0.3,
+          "loss_rate": 0.33
+        }
+      ]
+    },
+    {
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "candidate_throws_per_search": 216,
+      "elapsed_seconds": 75.5881086499976,
+      "groups": [
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_7",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.23,
+          "average_greedy_score": -1.13,
+          "average_advantage": -0.1,
+          "advantage_standard_error": 0.19253754717121302,
+          "advantage_ci95_low": -0.47737359245557753,
+          "advantage_ci95_high": 0.27737359245557747,
+          "win_rate": 0.31,
+          "tie_rate": 0.37,
+          "loss_rate": 0.32
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.0,
+          "average_greedy_score": -1.13,
+          "average_advantage": 0.13,
+          "advantage_standard_error": 0.1750353499650106,
+          "advantage_ci95_low": -0.21306928593142077,
+          "advantage_ci95_high": 0.4730692859314208,
+          "win_rate": 0.34,
+          "tie_rate": 0.39,
+          "loss_rate": 0.27
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turn_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 0.86,
+          "average_greedy_score": 0.7,
+          "average_advantage": 0.16,
+          "advantage_standard_error": 0.16619326707241186,
+          "advantage_ci95_low": -0.16573880346192724,
+          "advantage_ci95_high": 0.4857388034619272,
+          "win_rate": 0.31,
+          "tie_rate": 0.46,
+          "loss_rate": 0.23
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_7_9",
+          "model_team": 0,
+          "num_states": 100,
+          "average_model_score": -1.34,
+          "average_greedy_score": -1.33,
+          "average_advantage": -0.01,
+          "advantage_standard_error": 0.17378437818460582,
+          "advantage_ci95_low": -0.3506173812418274,
+          "advantage_ci95_high": 0.3306173812418274,
+          "win_rate": 0.32,
+          "tie_rate": 0.37,
+          "loss_rate": 0.31
+        },
+        {
+          "run": "v5_cp12",
+          "group": "model_turns_6_8",
+          "model_team": 1,
+          "num_states": 100,
+          "average_model_score": 1.18,
+          "average_greedy_score": 1.37,
+          "average_advantage": -0.19,
+          "advantage_standard_error": 0.19627593439910668,
+          "advantage_ci95_low": -0.574700831422249,
+          "advantage_ci95_high": 0.1947008314222491,
+          "win_rate": 0.29,
+          "tie_rate": 0.31,
+          "loss_rate": 0.4
+        }
+      ]
+    }
+  ],
+  "paired_advantage_changes_vs_default_grid": [
+    {
+      "group": "model_turn_7",
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": -0.1,
+      "standard_error": 0.22540647907298675,
+      "ci95_low": -0.541796698983054,
+      "ci95_high": 0.341796698983054
+    },
+    {
+      "group": "model_turn_9",
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.15,
+      "standard_error": 0.24220160231017496,
+      "ci95_low": -0.3247151405279429,
+      "ci95_high": 0.6247151405279429
+    },
+    {
+      "group": "model_turn_8",
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.02,
+      "standard_error": 0.21032922725666023,
+      "ci95_low": -0.39224528542305404,
+      "ci95_high": 0.43224528542305407
+    },
+    {
+      "group": "model_turns_7_9",
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.25,
+      "standard_error": 0.25559398042262815,
+      "ci95_low": -0.2509642016283512,
+      "ci95_high": 0.7509642016283512
+    },
+    {
+      "group": "model_turns_6_8",
+      "grid_size": [
+        8,
+        8,
+        3
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.43,
+      "standard_error": 0.28718592858243863,
+      "ci95_low": -0.13288442002157969,
+      "ci95_high": 0.9928844200215796
+    },
+    {
+      "group": "model_turn_7",
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": -0.14,
+      "standard_error": 0.26818507102975053,
+      "ci95_low": -0.6656427392183111,
+      "ci95_high": 0.38564273921831105
+    },
+    {
+      "group": "model_turn_9",
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.05,
+      "standard_error": 0.25795426734288396,
+      "ci95_low": -0.4555903639920526,
+      "ci95_high": 0.5555903639920526
+    },
+    {
+      "group": "model_turn_8",
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.37,
+      "standard_error": 0.24808559943387412,
+      "ci95_low": -0.11624777489039329,
+      "ci95_high": 0.8562477748903933
+    },
+    {
+      "group": "model_turns_7_9",
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": -0.1,
+      "standard_error": 0.251259453814803,
+      "ci95_low": -0.5924685294770139,
+      "ci95_high": 0.39246852947701394
+    },
+    {
+      "group": "model_turns_6_8",
+      "grid_size": [
+        6,
+        6,
+        2
+      ],
+      "baseline_grid_size": [
+        10,
+        10,
+        4
+      ],
+      "num_paired_games": 100,
+      "mean_advantage_change": 0.13,
+      "standard_error": 0.26880017736886885,
+      "ci95_low": -0.39684834764298293,
+      "ci95_high": 0.6568483476429829
+    }
+  ],
+  "total_elapsed_seconds": 691.4738712790022
+}

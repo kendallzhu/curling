@@ -1,0 +1,436 @@
+"""Fused numba implementation of ``physics_numba``.
+
+Produces bit-for-bit the same results as ``physics_numba`` but runs each
+simulation's whole event loop inside a single numba kernel:
+
+* The reference runs one global time step at a time across all sims, with
+  NumPy temporaries, boolean masks and fancy-indexed copies at every step.
+  Here each sim advances independently in a serial loop inside a ``prange``.
+  This is valid because the reference's per-step work is independent per sim:
+  finished sims are never stepped, and their overlap separation is idempotent
+  once it has converged.
+* Pair collision times are reduced to the earliest pair on the fly instead of
+  materializing a ``(num_sims, num_pairs)`` matrix.
+* Per-stone cos/sin are computed once per step instead of once per pair.
+
+Floating-point operations keep the reference's order, and NumPy's ``fmin`` /
+``fmax`` / ``where`` semantics are reproduced explicitly (signed zeros and NaN
+included). Trig and sqrt calls match NumPy's bit-for-bit on this platform.
+"""
+
+import math
+
+import numpy as np
+from numba import njit, prange
+
+from constants import (
+    NOT_IN_PLAY_X,
+    STONE_RADIUS_M,
+    STONE_INNER_RING_RADIUS_M,
+    g,
+    mu,
+    frac_pivot_time,
+)
+from state import SheetStates
+
+R = STONE_RADIUS_M
+r = STONE_INNER_RING_RADIUS_M
+r_p = (R * R / 2 + r * r) ** 0.5
+
+_4R2 = 4.0 * R * R
+_mu_g = mu * g
+
+_R_NB = float(R)
+_TWO_R = 2.0 * _R_NB
+_TWO_R_SEP = _TWO_R * 1.01
+_4R2_NB = float(_4R2)
+_MU_G_NB = float(_mu_g)
+_HALF_MU_G_NB = _MU_G_NB / 2
+_R_P_NB = float(r_p)
+_FRAC_NB = float(frac_pivot_time)
+_COLLISION_CHECK_NB = 1.01 * _4R2
+_COLLISION_APPROACH_THRESHOLD_S = 1e-6
+_COLLISION_APPROACH_FRACTION = 0.9
+_NOT_IN_PLAY_NB = float(NOT_IN_PLAY_X)
+
+
+# ── Trig helpers ─────────────────────────────────────────────────────────────
+@njit(cache=True)
+def _cos(a):
+    # LLVM fuses sin(a) and cos(a) on the same SSA value into glibc's sincos,
+    # whose sine can differ from sin(a) in the last bit. Feeding cos a value
+    # LLVM cannot prove equal to ``a`` keeps the calls separate. For finite
+    # ``a``, ``a + 0.0 * a`` equals ``a`` up to the sign of zero, and cos is
+    # even, so the result is unchanged.
+    return math.cos(a + 0.0 * a)
+
+
+# ── NumPy-compatible scalar helpers ──────────────────────────────────────────
+@njit(cache=True)
+def _fmin(a, b):
+    # np.fmin: ignore NaN operands; ties return the first operand.
+    if math.isnan(a):
+        return b
+    if math.isnan(b):
+        return a
+    return b if b < a else a
+
+
+@njit(cache=True)
+def _fmax(a, b):
+    # np.fmax: ignore NaN operands; ties return the first operand.
+    if math.isnan(a):
+        return b
+    if math.isnan(b):
+        return a
+    return b if b > a else a
+
+
+# ── Overlap separation (one sim) ─────────────────────────────────────────────
+@njit(cache=True)
+def _separate_sim(x, y):
+    """Push overlapping stones apart. Same convergence loop as the reference."""
+    num_stones = x.shape[0]
+    i = 1
+    j = 0
+    while i < num_stones:
+        dx = x[i] - x[j]
+        dy = y[i] - y[j]
+        dist = (dx * dx + dy * dy) ** 0.5
+        if dist <= _TWO_R and dist > 0.0:
+            mid_x = (x[i] + x[j]) * 0.5
+            mid_y = (y[i] + y[j]) * 0.5
+            scale = _TWO_R_SEP / dist
+            x[i] = mid_x + (x[i] - mid_x) * scale
+            y[i] = mid_y + (y[i] - mid_y) * scale
+            x[j] = mid_x + (x[j] - mid_x) * scale
+            y[j] = mid_y + (y[j] - mid_y) * scale
+            i = 1
+            j = 0
+        else:
+            if j < i - 1:
+                j += 1
+            else:
+                i += 1
+                j = 0
+
+
+# ── Pair collision time ──────────────────────────────────────────────────────
+@njit(cache=True)
+def _pair_collision_time(x1, y1, v1, c1, s1, x2, y2, v2, c2, s2):
+    dx = x1 - x2
+    dy = y1 - y2
+    dvx = v1 * c1 - v2 * c2
+    dvy = v1 * s1 - v2 * s2
+
+    # linear collision time
+    a = dvx * dvx + dvy * dvy
+    b = 2.0 * (dx * dvx + dy * dvy)
+    c = dx * dx + dy * dy - _4R2_NB
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0 or a == 0.0:
+        t_lin = np.inf
+    else:
+        sq = disc**0.5
+        r1 = (-b - sq) / (2.0 * a)
+        r2 = (-b + sq) / (2.0 * a)
+        t_lin = r1 if r1 >= 0.0 else (r2 if r2 >= 0.0 else np.inf)
+    t_lin *= 0.99
+
+    # lower-bound (deceleration-aware) collision time
+    dist = (dx * dx + dy * dy) ** 0.5
+    max_closing = v1 + v2
+    dec = ((1.0 if v1 > 0.0 else 0.0) + (1.0 if v2 > 0.0 else 0.0)) * _MU_G_NB
+    c_lb = dist - 2.0 * _R_NB
+    if dec == 0.0:
+        t_lb = (
+            (c_lb / max_closing if max_closing > 0.0 else np.inf)
+            if c_lb > 0.0
+            else 0.0
+        )
+    else:
+        b_lb = -max_closing
+        disc_lb = b_lb * b_lb - 2.0 * dec * c_lb
+        if disc_lb < 0.0:
+            t_lb = np.inf
+        else:
+            sq_lb = disc_lb**0.5
+            r1_lb = (-b_lb - sq_lb) / dec
+            r2_lb = (-b_lb + sq_lb) / dec
+            t_lb = r1_lb if r1_lb >= 0.0 else (r2_lb if r2_lb >= 0.0 else np.inf)
+    t_lb *= 0.99
+
+    return min(t_lin, max(t_lb, 0.1))
+
+
+# ── One event step for one sim ───────────────────────────────────────────────
+@njit(cache=True)
+def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
+    """
+    Advance one sim to its next collision, stop or frame boundary.
+
+    Mutates x, y, v, theta in place and returns the time advanced. ``cs`` and
+    ``sn`` are scratch arrays of length num_stones.
+    """
+    num_stones = x.shape[0]
+
+    next_stop_time = np.inf
+    for i in range(num_stones):
+        cs[i] = _cos(theta[i])
+        sn[i] = math.sin(theta[i])
+        if v[i] > 0.0:
+            t_stop = v[i] / _MU_G_NB
+            if t_stop < next_stop_time:
+                next_stop_time = t_stop
+
+    # Earliest pair. Ties and NaN follow np.argmin: the first minimal index wins.
+    best_time = np.inf
+    best_i = 1
+    best_j = 0
+    for i in range(1, num_stones):
+        for j in range(i):
+            # Inactive stones are placeholder columns and never collide.
+            if x[i] == _NOT_IN_PLAY_NB or x[j] == _NOT_IN_PLAY_NB:
+                continue
+            pair_time = _pair_collision_time(
+                x[j], y[j], v[j], cs[j], sn[j],
+                x[i], y[i], v[i], cs[i], sn[i],
+            )
+            if (math.isnan(pair_time) and not math.isnan(best_time)) or pair_time < best_time:
+                best_time = pair_time
+                best_i = i
+                best_j = j
+
+    # Re-evaluate the approximate collision prediction as the stones approach.
+    unadjusted_collision_time = best_time
+    collision_time_is_due = unadjusted_collision_time <= _COLLISION_APPROACH_THRESHOLD_S
+    if collision_time_is_due:
+        next_collision_time = unadjusted_collision_time
+    else:
+        next_collision_time = _COLLISION_APPROACH_FRACTION * unadjusted_collision_time
+
+    stop_or_frame = _fmin(next_stop_time, max_frame_time)
+    next_event_is_collision = collision_time_is_due and (
+        unadjusted_collision_time <= stop_or_frame
+    )
+    time_to_next_event = _fmin(next_collision_time, stop_or_frame)
+    if not np.isfinite(time_to_next_event):
+        time_to_next_event = 0.0
+
+    t = time_to_next_event
+    t_sq = t * t
+    for i in range(num_stones):
+        v_i = v[i]
+        if v_i == 0.0:
+            distance_traveled = 0.0
+        else:
+            distance_traveled = v_i * t - _HALF_MU_G_NB * t_sq
+
+        if rot[i] == 0.0:
+            theta_new = theta[i] + 0.0
+            dx_move = cs[i] * distance_traveled
+            dy_move = sn[i] * distance_traveled
+        else:
+            c = rot[i] / _R_P_NB * _FRAC_NB
+            theta_new = theta[i] + c * distance_traveled
+            sin_new = math.sin(theta_new)
+            cos_new = _cos(theta_new)
+            dx_move = (sin_new - sn[i]) / c
+            dy_move = (cs[i] - cos_new) / c
+        x[i] = x[i] + dx_move
+        y[i] = y[i] + dy_move
+        theta[i] = theta_new
+        v[i] = _fmax(v_i - _MU_G_NB * t, 0.0)
+
+    if next_event_is_collision:
+        first = best_j
+        second = best_i
+        dxx = x[first] - x[second]
+        dyy = y[first] - y[second]
+        if dxx * dxx + dyy * dyy < _COLLISION_CHECK_NB:
+            _apply_collision_in_place(x, y, v, theta, first, second)
+
+    return time_to_next_event
+
+
+@njit(cache=True)
+def _apply_collision_in_place(x, y, v, theta, first, second):
+    x1 = x[first]
+    y1 = y[first]
+    v1 = v[first]
+    theta1 = theta[first]
+    x2 = x[second]
+    y2 = y[second]
+    v2 = v[second]
+    theta2 = theta[second]
+
+    phi = math.atan2(y2 - y1, x2 - x1)
+    cos_phi = _cos(phi)
+    sin_phi = math.sin(phi)
+    new_xvel1 = v2 * cos_phi * _cos(theta2 - phi) - v1 * sin_phi * math.sin(
+        theta1 - phi
+    )
+    new_yvel1 = v2 * sin_phi * _cos(theta2 - phi) + v1 * cos_phi * math.sin(
+        theta1 - phi
+    )
+    new_xvel2 = v1 * cos_phi * _cos(theta1 - phi) - v2 * sin_phi * math.sin(
+        theta2 - phi
+    )
+    new_yvel2 = v1 * sin_phi * _cos(theta1 - phi) + v2 * cos_phi * math.sin(
+        theta2 - phi
+    )
+    v[first] = math.sqrt(new_xvel1 * new_xvel1 + new_yvel1 * new_yvel1)
+    theta[first] = math.atan2(new_yvel1, new_xvel1)
+    v[second] = math.sqrt(new_xvel2 * new_xvel2 + new_yvel2 * new_yvel2)
+    theta[second] = math.atan2(new_yvel2, new_xvel2)
+
+
+@njit(cache=True)
+def _sim_is_moving(v):
+    # Mirrors ``np.max(v) > 0``: a NaN velocity makes the max NaN, so the sim
+    # counts as stopped.
+    largest = -np.inf
+    for i in range(v.shape[0]):
+        if math.isnan(v[i]):
+            return False
+        if v[i] > largest:
+            largest = v[i]
+    return largest > 0.0
+
+
+# ── Parallel kernels over sims ───────────────────────────────────────────────
+@njit(parallel=True, cache=True)
+def _run_to_next_kernel(x, y, v, theta, rot, max_frame_time, times):
+    num_sims = x.shape[0]
+    num_stones = x.shape[1]
+    for s in prange(num_sims):
+        _separate_sim(x[s], y[s])
+        if _sim_is_moving(v[s]):
+            cs = np.empty(num_stones)
+            sn = np.empty(num_stones)
+            times[s] = _step_sim(
+                x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time
+            )
+        else:
+            times[s] = max_frame_time
+
+
+@njit(parallel=True, cache=True)
+def _run_until_stopping_kernel(x, y, v, theta, rot, max_frame_time):
+    num_sims = x.shape[0]
+    num_stones = x.shape[1]
+    for s in prange(num_sims):
+        cs = np.empty(num_stones)
+        sn = np.empty(num_stones)
+        while True:
+            _separate_sim(x[s], y[s])
+            if not _sim_is_moving(v[s]):
+                break
+            _step_sim(x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time)
+
+
+@njit(parallel=True, cache=True)
+def _separate_all_kernel(x, y):
+    for s in prange(x.shape[0]):
+        _separate_sim(x[s], y[s])
+
+
+# ── Public API (same signatures as physics_numba) ────────────────────────────
+def _float64_work_array(arr):
+    """Return (work, copied). ``work`` is a C-contiguous float64 array."""
+    work = np.ascontiguousarray(arr, dtype=np.float64)
+    return work, work is not arr
+
+
+def _work_arrays(sheet_states: SheetStates):
+    x, x_copied = _float64_work_array(sheet_states.x)
+    y, y_copied = _float64_work_array(sheet_states.y)
+    v, v_copied = _float64_work_array(sheet_states.velocities.v)
+    theta, theta_copied = _float64_work_array(sheet_states.velocities.theta)
+    rot = np.ascontiguousarray(sheet_states.rotation_directions, dtype=np.float64)
+    copied = (x_copied, y_copied, v_copied, theta_copied)
+    return (x, y, v, theta, rot), copied
+
+
+def _write_back(sheet_states: SheetStates, work, copied):
+    x, y, v, theta, _ = work
+    x_copied, y_copied, v_copied, theta_copied = copied
+    if x_copied:
+        sheet_states.x[...] = x
+    if y_copied:
+        sheet_states.y[...] = y
+    if v_copied:
+        sheet_states.velocities.v[...] = v
+    if theta_copied:
+        sheet_states.velocities.theta[...] = theta
+
+
+def apply_collision(*, x1, y1, v1, theta1, x2, y2, v2, theta2):
+    phi = np.arctan2(y2 - y1, x2 - x1)
+    new_xvel1 = v2 * np.cos(phi) * np.cos(theta2 - phi) - v1 * np.sin(phi) * np.sin(
+        theta1 - phi
+    )
+    new_yvel1 = v2 * np.sin(phi) * np.cos(theta2 - phi) + v1 * np.cos(phi) * np.sin(
+        theta1 - phi
+    )
+    new_xvel2 = v1 * np.cos(phi) * np.cos(theta1 - phi) - v2 * np.sin(phi) * np.sin(
+        theta2 - phi
+    )
+    new_yvel2 = v1 * np.sin(phi) * np.cos(theta1 - phi) + v2 * np.cos(phi) * np.sin(
+        theta2 - phi
+    )
+    return {
+        "v1": np.sqrt(new_xvel1**2 + new_yvel1**2),
+        "theta1": np.arctan2(new_yvel1, new_xvel1),
+        "v2": np.sqrt(new_xvel2**2 + new_yvel2**2),
+        "theta2": np.arctan2(new_yvel2, new_xvel2),
+    }
+
+
+def separate_overlapping_stones(sheet_states: SheetStates) -> SheetStates:
+    if sheet_states.x.shape[1] < 2:
+        return sheet_states
+    work, copied = _work_arrays(sheet_states)
+    _separate_all_kernel(work[0], work[1])
+    _write_back(sheet_states, work, copied)
+    return sheet_states
+
+
+def run_to_next_collision_or_stop(
+    sheet_states: SheetStates,
+    max_frame_time: float,
+) -> tuple[np.ndarray, SheetStates]:
+    num_sims_total = sheet_states.velocities.v.shape[0]
+    if sheet_states.x.shape[1] == 0:
+        return np.zeros((num_sims_total, 1)), sheet_states
+
+    work, copied = _work_arrays(sheet_states)
+    times = np.empty(num_sims_total)
+    _run_to_next_kernel(*work, float(max_frame_time), times)
+    _write_back(sheet_states, work, copied)
+    return times.reshape((num_sims_total, 1)), sheet_states
+
+
+def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> SheetStates:
+    if sheet_states.x.shape[1] == 0:
+        return sheet_states
+    work, copied = _work_arrays(sheet_states)
+    _run_until_stopping_kernel(*work, float(max_frame_time))
+    _write_back(sheet_states, work, copied)
+    return sheet_states
+
+
+# ── Eager warm-up: pay the cache-load cost at import time, not first sim call ─
+def _warmup_jit():
+    _x = np.array([[0.0, 1.0, 3.0], [0.5, 0.5, 2.0]])
+    _y = np.array([[0.0, 0.2, 0.0], [0.0, 0.0, 0.1]])
+    _v = np.array([[1.0, 0.5, 0.0], [0.0, 0.0, 0.0]])
+    _theta = np.zeros((2, 3))
+    _rot = np.array([[1.0, -1.0, 0.0], [0.0, 0.0, 0.0]])
+    _times = np.empty(2)
+    _run_to_next_kernel(_x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, 1.0, _times)
+    _run_until_stopping_kernel(_x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, np.inf)
+    _separate_all_kernel(_x.copy(), _y.copy())
+
+
+_warmup_jit()
