@@ -2,7 +2,7 @@ asttokens==3.0.1
 cfgv==3.5.0
 comm==0.2.3
 contourpy==1.3.3
--e git+https://github.com/kendallzhu/curling.git@fb6052c9960e423ca761fc0f2b6ebaeab54e0010#egg=curling
+-e .
 cycler==0.12.1
 debugpy==1.8.20
 decorator==5.2.1
