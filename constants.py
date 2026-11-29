@@ -37,8 +37,8 @@ _repo_root = os.path.dirname(os.path.abspath(__file__))
 weights_dir = os.path.join(_repo_root, "weights")
 datasets_dir = os.path.join(_repo_root, "datasets")
 
-# The current demo uses this archived value-network checkpoint. New training
-# runs save versioned checkpoints by category.
+# Legacy default for bot helpers that load a value network without one supplied.
+# The demo loads its self-play checkpoint explicitly in demo.py.
 value_network_weights_path = os.path.join(
     weights_dir, "old", "value_network_weights", "value_network_weights.npz"
 )

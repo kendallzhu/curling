@@ -452,7 +452,7 @@ def draw_panel(
             )
             chart.blit(title, (12, 8))
             subtitle = subtitle_font.render(
-                "Nominal throw; scores from throwing team's perspective",
+                "Perturbation-weighted; throwing-team perspective",
                 True,
                 (185, 190, 200),
             )
