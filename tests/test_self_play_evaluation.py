@@ -1,70 +1,105 @@
 import numpy as np
 
 import self_play_training
-import state
+import sequential_training as seq
 
 
-def test_evaluation_search_seed_is_stable_and_separate_by_stream():
-    odd_seed = self_play_training._evaluation_search_seed(2026, "single_odd")
-    assert odd_seed == self_play_training._evaluation_search_seed(2026, "single_odd")
-    assert odd_seed != self_play_training._evaluation_search_seed(2026, "single_even")
-    assert odd_seed != self_play_training._evaluation_search_seed(2026, "parity_odd")
+def test_greedy_comparison_returns_consistent_metrics_for_real_rollouts(tmp_path):
+    model = seq.make_model(
+        seed=0,
+        max_stones=10,
+        num_stones_per_side=5,
+        hidden_layer_size=4,
+    )
+    width = seq.feature_width(10)
+    normalizer = seq.dataset.Normalizer(np.zeros(width), np.ones(width))
+    checkpoint_path = tmp_path / "model.npz"
+    seq.write_model(checkpoint_path, model, normalizer)
+    states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=6, num_sims=4, rng=np.random.default_rng(10)
+    )
 
+    summaries = self_play_training.evaluate_checkpoints_against_greedy(
+        checkpoint_paths={"candidate": checkpoint_path},
+        num_states=4,
+        seed=12,
+        grid_size=(2, 2, 2),
+        states=states,
+    )
 
-def test_policy_rollout_uses_its_seeded_grid_searcher(monkeypatch):
-    draws = []
-
-    def fake_greedy_throw(sheet_states, searcher):
-        draws.append(int(searcher.rng.integers(0, 2**32)))
-        n = sheet_states.x.shape[0]
-        return state.Throws(
-            angle_deg=np.zeros(n),
-            speed=np.zeros(n),
-            turn=np.zeros(n, dtype=int),
-            y_val=np.zeros(n),
-            team=np.zeros(n, dtype=int),
+    expected_metrics = {
+        "model_turn_7": (
+            0,
+            (-2.0, -2.5, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
+        ),
+        "model_turn_9": (
+            0,
+            (-1.5, -2.5, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0),
+        ),
+        "model_turn_8": (
+            1,
+            (1.0, 1.5, -0.5, 0.5, -1.48, 0.48, 0.0, 0.5, 0.5),
+        ),
+    }
+    metric_names = (
+        "average_model_score",
+        "average_greedy_score",
+        "average_advantage",
+        "advantage_standard_error",
+        "advantage_ci95_low",
+        "advantage_ci95_high",
+        "win_rate",
+        "tie_rate",
+        "loss_rate",
+    )
+    assert {summary["group"] for summary in summaries} == set(expected_metrics)
+    for summary in summaries:
+        group = summary["group"]
+        assert isinstance(group, str)
+        expected_team, expected_values = expected_metrics[group]
+        assert summary["num_states"] == 2
+        assert summary["model_team"] == expected_team
+        actual_values = tuple(summary[name] for name in metric_names)
+        assert all(isinstance(value, (int, float)) for value in actual_values)
+        np.testing.assert_allclose(
+            np.asarray(actual_values, dtype=float),
+            expected_values,
+            rtol=0.0,
+            atol=1e-12,
         )
 
-    monkeypatch.setattr(self_play_training, "_greedy_grid_throw", fake_greedy_throw)
-    monkeypatch.setattr(
-        self_play_training,
-        "perturb_throws",
-        lambda throws, perturbations, rng: throws,
-    )
-    monkeypatch.setattr(
-        self_play_training.seq.cached_physics,
-        "run_until_stopping",
-        lambda *, sheet_states, throws: sheet_states,
-    )
-    monkeypatch.setattr(
-        self_play_training.scoring,
-        "get_net_score_for_team",
-        lambda sheet_states, team: np.zeros(sheet_states.x.shape[0]),
-    )
 
-    empty = np.zeros((1, 0))
-    initial_states = state.SheetStates(
-        first_team=np.zeros(1, dtype=int),
-        x=empty,
-        y=empty,
-        velocities=state.Velocities(v=empty, theta=empty),
-        rotation_directions=np.zeros((1, 0), dtype=int),
+def test_evaluation_summary_reports_paired_score_differences():
+    initial_state = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=0, num_sims=1, rng=np.random.default_rng(0)
     )
+    record: self_play_training.EvaluationRecord = {
+        "run": "candidate",
+        "group": "model_turn_7",
+        "model_team": 0,
+        "model_turns": (7,),
+        "games": [
+            {
+                "initial_state": initial_state,
+                "model_throws": [],
+                "greedy_throws": [],
+                "model_score": 1.0,
+                "greedy_score": 0.0,
+            },
+            {
+                "initial_state": initial_state,
+                "model_throws": [],
+                "greedy_throws": [],
+                "model_score": -1.0,
+                "greedy_score": 0.0,
+            },
+        ],
+    }
 
-    def run(seed):
-        draws.clear()
-        self_play_training._rollout_policy_group(
-            initial_states,
-            model=None,
-            normalizer=None,
-            model_turns=frozenset(),
-            model_team=0,
-            grid_size=(1, 1, 1),
-            max_stones=2,
-            record_throws=False,
-            search_seed=seed,
-        )
-        return tuple(draws)
+    summary = self_play_training.summarize_evaluation_games([record])[0]
 
-    assert run(1234) == run(1234)
-    assert run(1234) != run(1235)
+    assert summary["average_advantage"] == 0.0
+    assert summary["advantage_standard_error"] == 1.0
+    assert summary["win_rate"] == 0.5
+    assert summary["tie_rate"] == 0.0
+    assert summary["loss_rate"] == 0.5
