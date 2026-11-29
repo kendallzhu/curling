@@ -1,5 +1,6 @@
 import numpy as np
 
+import self_play_evaluation
 import self_play_training
 import sequential_training as seq
 
@@ -103,3 +104,31 @@ def test_evaluation_summary_reports_paired_score_differences():
     assert summary["win_rate"] == 0.5
     assert summary["tie_rate"] == 0.0
     assert summary["loss_rate"] == 0.5
+
+
+def test_head_to_head_plays_full_games_from_both_seats(tmp_path):
+    model = seq.make_model(
+        seed=0, max_stones=10, num_stones_per_side=5, hidden_layer_size=4
+    )
+    width = seq.feature_width(10)
+    normalizer = seq.dataset.Normalizer(np.zeros(width), np.ones(width))
+    checkpoint_path = tmp_path / "model.npz"
+    seq.write_model(checkpoint_path, model, normalizer)
+
+    def run():
+        return self_play_evaluation.evaluate_head_to_head(
+            checkpoint_paths={"candidate": checkpoint_path},
+            num_games=2,
+            start_turn=0,
+            seed=3,
+            grid_size=(2, 2, 2),
+        )
+
+    summaries = run()
+
+    assert [s["group"] for s in summaries] == ["model_team_0", "model_team_1", "both"]
+    assert [s["num_games"] for s in summaries] == [2, 2, 4]
+    for summary in summaries:
+        total = summary["win_rate"] + summary["tie_rate"] + summary["loss_rate"]
+        assert total == 1.0
+    assert run() == summaries

@@ -26,6 +26,8 @@ _EVALUATION_SEARCH_STREAMS = {
     "single_even": 2,
     "parity_odd": 3,
     "parity_even": 4,
+    "head_to_head_team_0": 5,
+    "head_to_head_team_1": 6,
 }
 
 
@@ -733,3 +735,85 @@ def evaluate_checkpoints_against_greedy(
                 "loss_rate": float(np.mean(differences < 0)),
             })
     return records
+
+
+class HeadToHeadSummary(TypedDict):
+    run: str
+    group: str
+    num_games: int
+    average_score: float
+    standard_error: float
+    ci95_low: float
+    ci95_high: float
+    win_rate: float
+    tie_rate: float
+    loss_rate: float
+
+
+def evaluate_head_to_head(
+    *,
+    checkpoint_paths: dict[str, str | Path],
+    num_games: int = 100,
+    start_turn: int = 0,
+    seed: int = 2026,
+    grid_size: tuple[int, int, int] = (10, 10, 4),
+    max_stones: int = 10,
+    model_plays_last_throw: bool = True,
+) -> list[HeadToHeadSummary]:
+    """Play model vs greedy on shared start boards, once from each seat.
+
+    Scores are net scores from the model team's side. Groups are
+    ``model_team_0``, ``model_team_1``, and ``both``. Team 0 throws odd turns.
+    """
+    if not checkpoint_paths:
+        raise ValueError("checkpoint_paths must not be empty")
+    if num_games < 2:
+        raise ValueError("num_games must be at least 2")
+    if not 0 <= start_turn < max_stones:
+        raise ValueError(f"start_turn must be in [0, {max_stones - 1}]")
+    start_states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=start_turn, num_sims=num_games, rng=np.random.default_rng(seed)
+    )
+    last_turn = max_stones if model_plays_last_throw else max_stones - 1
+
+    summaries: list[HeadToHeadSummary] = []
+    for run_name, checkpoint_path in checkpoint_paths.items():
+        model, normalizer = seq.load_model(checkpoint_path)
+        scores_by_team = {}
+        for model_team in (0, 1):
+            scores_by_team[model_team], _ = _rollout_policy_group(
+                start_states,
+                model,
+                normalizer,
+                model_turns=frozenset(
+                    turn for turn in range(start_turn + 1, last_turn + 1)
+                    if turn % 2 == 1 - model_team
+                ),
+                model_team=model_team,
+                grid_size=grid_size,
+                max_stones=max_stones,
+                record_throws=False,
+                search_seed=_evaluation_search_seed(
+                    seed, f"head_to_head_team_{model_team}"
+                ),
+            )
+        for group, scores in (
+            ("model_team_0", scores_by_team[0]),
+            ("model_team_1", scores_by_team[1]),
+            ("both", np.concatenate([scores_by_team[0], scores_by_team[1]])),
+        ):
+            standard_error = float(np.std(scores, ddof=1) / np.sqrt(scores.size))
+            average_score = float(np.mean(scores))
+            summaries.append({
+                "run": run_name,
+                "group": group,
+                "num_games": int(scores.size),
+                "average_score": average_score,
+                "standard_error": standard_error,
+                "ci95_low": average_score - 1.96 * standard_error,
+                "ci95_high": average_score + 1.96 * standard_error,
+                "win_rate": float(np.mean(scores > 0)),
+                "tie_rate": float(np.mean(scores == 0)),
+                "loss_rate": float(np.mean(scores < 0)),
+            })
+    return summaries
