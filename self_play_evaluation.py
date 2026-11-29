@@ -596,7 +596,11 @@ def evaluate_head_to_head(
             ("model_team_1", scores_by_team[1]),
             ("both", np.concatenate([scores_by_team[0], scores_by_team[1]])),
         ):
-            standard_error = float(np.std(scores, ddof=1) / np.sqrt(scores.size))
+            # Both seats share each start board, so 'both' resamples boards, not games.
+            samples = (
+                (scores_by_team[0] + scores_by_team[1]) / 2 if group == "both" else scores
+            )
+            standard_error = float(np.std(samples, ddof=1) / np.sqrt(samples.size))
             average_score = float(np.mean(scores))
             summaries.append({
                 "run": run_name,

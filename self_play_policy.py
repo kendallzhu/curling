@@ -44,6 +44,8 @@ def _choose_throw(
     )
     exact_scores = np.asarray(exact_score(candidate_states)).reshape(-1)
     if robust_top_fraction is None:
+        if temperature is not None:
+            raise ValueError("temperature requires robust_top_fraction")
         num_states = sheet_states.x.shape[0]
         winners = exact_scores.reshape(-1, num_states).argmax(axis=0)
         indices = winners * num_states + np.arange(num_states)

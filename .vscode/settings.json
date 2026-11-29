@@ -117,6 +117,7 @@
             "matchCommandLine": true
         },
         "git -c core.whitespace=cr-at-eol": true,
+        "venv/bin/python": true
     },
     "python.testing.pytestArgs": [
         "tests"
