@@ -69,6 +69,17 @@ def make_notebook_setup(namespace: Mapping[str, Any]) -> NotebookSetup:
     return _make_notebook_setup(**settings)
 
 
+def _path_label(path: Path, *roots: Path) -> str:
+    """Return a stable relative label when a path belongs to a known root."""
+    resolved_path = path.resolve()
+    for root in roots:
+        try:
+            return resolved_path.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            continue
+    return str(resolved_path)
+
+
 def _make_notebook_setup(
     *,
     repo_root: str | Path,
@@ -220,7 +231,9 @@ def _make_notebook_setup(
         "artifacts": {
             "data_root": data_root.name,
             "initial_model": str(initial_model_path.relative_to(repo_root)),
-            "initial_dataset": str(initial_dataset_path.relative_to(data_root)),
+            "initial_dataset": _path_label(
+                initial_dataset_path, data_root, repo_root
+            ),
             "sequential_artifact_dir": str(
                 sequential_artifact_dir.relative_to(data_root)
             ),
