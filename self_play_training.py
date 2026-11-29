@@ -30,6 +30,7 @@ from self_play_policy import (
     DEFAULT_EXPLORATION_TEMPERATURE, DEFAULT_ROBUST_TOP_FRACTION, ThrowPolicy,
     greedy_throw_policy as _greedy_throw_policy,
     model_throw_policy as _model_throw_policy,
+    safe_greedy_throw_policy as _safe_greedy_throw_policy,
 )
 
 
@@ -129,6 +130,20 @@ def greedy_throw_policy(
 ) -> ThrowPolicy:
     return _greedy_throw_policy(
         searcher,
+        perturbations=config.perturbations,
+        robust_top_fraction=config.robust_top_fraction,
+        rng=rng,
+    )
+
+
+def safe_greedy_throw_policy(
+    searcher: ThrowsGridSearcher,
+    config: SelfPlayConfig,
+    rng: np.random.Generator | None = None,
+) -> ThrowPolicy:
+    return _safe_greedy_throw_policy(
+        searcher,
+        max_stones=config.max_stones,
         perturbations=config.perturbations,
         robust_top_fraction=config.robust_top_fraction,
         rng=rng,
@@ -244,7 +259,7 @@ def generate_model_vs_greedy_batch(
 
     searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
     model_policy = model_throw_policy(model, normalizer, searcher, config, rng)
-    greedy_policy = greedy_throw_policy(searcher, config, rng)
+    greedy_policy = safe_greedy_throw_policy(searcher, config, rng)
     batches = []
     for model_team in (0, 1):
         team_games = int(np.count_nonzero(model_teams == model_team))
@@ -417,6 +432,7 @@ def run_self_play(
                 "sampled_start_turn": config.start_turn,
                 "sampled_start_states_per_iteration": config.num_states,
                 "model_vs_greedy_game_fraction": config.model_vs_greedy_game_fraction,
+                "model_vs_greedy_opponent": "safe_greedy",
                 "model_controlled_turns": list(
                     range(config.start_turn + 1, config.max_stones)
                 ),

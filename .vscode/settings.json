@@ -117,6 +117,14 @@
             "matchCommandLine": true
         },
         "git -c core.whitespace=cr-at-eol": true,
+        "/^cd /home/kzhu/curling && venv/bin/python -m pytest -q tests/test_self_play_training\\.py tests/test_self_play_policy\\.py 2>&1 \\| tail -10$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /home/kzhu/curling && venv/bin/python -m pytest -q 2>&1 \\| tail -3$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
     },
     "python.testing.pytestArgs": [
         "tests"
