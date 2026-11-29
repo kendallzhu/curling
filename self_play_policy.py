@@ -33,6 +33,7 @@ def _choose_throw(
     perturbations: ThrowPerturbations,
     robust_top_fraction: float | None,
     rng: np.random.Generator | None = None,
+    temperature: float | None = None,
 ) -> state.Throws:
     candidates, tiled_states = searcher.get_throws_for_num_sims(
         team=team, sheet_states=sheet_states
@@ -66,6 +67,7 @@ def _choose_throw(
         perturbations=perturbations,
         top_fraction=robust_top_fraction,
         rng=rng,
+        temperature=temperature,
     )
 
 
@@ -78,6 +80,7 @@ def model_throw_policy(
     perturbations: ThrowPerturbations,
     robust_top_fraction: float | None,
     rng: np.random.Generator | None = None,
+    temperature: float | None = None,
 ) -> ThrowPolicy:
     """Robust grid search that ranks candidates by the value network."""
 
@@ -91,7 +94,7 @@ def model_throw_policy(
 
         return _choose_throw(
             states, team, searcher, utility, utility,
-            perturbations, robust_top_fraction, rng,
+            perturbations, robust_top_fraction, rng, temperature,
         )
 
     return policy
