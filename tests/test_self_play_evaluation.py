@@ -132,3 +132,24 @@ def test_head_to_head_plays_full_games_from_both_seats(tmp_path):
         total = summary["win_rate"] + summary["tie_rate"] + summary["loss_rate"]
         assert total == 1.0
     assert run() == summaries
+
+
+def test_head_to_head_can_play_against_safe_greedy(tmp_path):
+    model = seq.make_model(
+        seed=0, max_stones=10, num_stones_per_side=5, hidden_layer_size=4
+    )
+    width = seq.feature_width(10)
+    normalizer = seq.dataset.Normalizer(np.zeros(width), np.ones(width))
+    checkpoint_path = tmp_path / "model.npz"
+    seq.write_model(checkpoint_path, model, normalizer)
+
+    summaries = self_play_evaluation.evaluate_head_to_head(
+        checkpoint_paths={"candidate": checkpoint_path},
+        num_games=2,
+        start_turn=0,
+        seed=3,
+        grid_size=(2, 2, 2),
+        opponent="safe_greedy",
+    )
+
+    assert [s["num_games"] for s in summaries] == [2, 2, 4]

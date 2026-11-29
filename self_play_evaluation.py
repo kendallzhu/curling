@@ -18,6 +18,7 @@ from bot import (
 import sequential_training as seq
 from self_play_policy import (
     DEFAULT_ROBUST_TOP_FRACTION, greedy_throw_policy, model_throw_policy,
+    safe_greedy_throw_policy,
 )
 
 _EVALUATION_SEARCH_STREAMS = {
@@ -111,6 +112,7 @@ def _rollout_policy_group(
     robust_top_fraction: float | None = DEFAULT_ROBUST_TOP_FRACTION,
     perturbation_seed: int = 0,
     search_seed: int = 0,
+    opponent: str = "greedy",
 ) -> tuple[np.ndarray, list[list[state.Throw]] | None]:
     """Roll out a policy group and optionally retain each game's throws.
 
@@ -126,6 +128,13 @@ def _rollout_policy_group(
         searcher, perturbations=perturbations,
         robust_top_fraction=robust_top_fraction, rng=selection_rng,
     )
+    if opponent == "safe_greedy":
+        greedy_policy = safe_greedy_throw_policy(
+            searcher, max_stones=max_stones, perturbations=perturbations,
+            robust_top_fraction=robust_top_fraction, rng=selection_rng,
+        )
+    elif opponent != "greedy":
+        raise ValueError(f"opponent must be 'greedy' or 'safe_greedy', got {opponent!r}")
     model_policy = None if model is None or normalizer is None else model_throw_policy(
         model, normalizer, searcher, max_stones=max_stones,
         perturbations=perturbations, robust_top_fraction=robust_top_fraction,
@@ -553,9 +562,11 @@ def evaluate_head_to_head(
     seed: int = 2026,
     grid_size: tuple[int, int, int] = (10, 10, 4),
     max_stones: int = 10,
+    opponent: str = "greedy",
 ) -> list[HeadToHeadSummary]:
     """Play model vs greedy on shared start boards, once from each seat.
 
+    `opponent` is 'greedy' or 'safe_greedy' and controls every non-model turn.
     Scores are net scores from the model team's side. Groups are
     ``model_team_0``, ``model_team_1``, and ``both``. Team 0 throws odd turns.
     The last throw is always greedy, as in training.
@@ -587,6 +598,7 @@ def evaluate_head_to_head(
                 grid_size=grid_size,
                 max_stones=max_stones,
                 record_throws=False,
+                opponent=opponent,
                 search_seed=_evaluation_search_seed(
                     seed, f"head_to_head_team_{model_team}"
                 ),
