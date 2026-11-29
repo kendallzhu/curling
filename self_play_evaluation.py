@@ -553,12 +553,12 @@ def evaluate_head_to_head(
     seed: int = 2026,
     grid_size: tuple[int, int, int] = (10, 10, 4),
     max_stones: int = 10,
-    model_plays_last_throw: bool = True,
 ) -> list[HeadToHeadSummary]:
     """Play model vs greedy on shared start boards, once from each seat.
 
     Scores are net scores from the model team's side. Groups are
     ``model_team_0``, ``model_team_1``, and ``both``. Team 0 throws odd turns.
+    The last throw is always greedy, as in training.
     """
     if not checkpoint_paths:
         raise ValueError("checkpoint_paths must not be empty")
@@ -569,7 +569,6 @@ def evaluate_head_to_head(
     start_states = seq.data_generation.generate_random_sheet_state_for_turn(
         turn=start_turn, num_sims=num_games, rng=np.random.default_rng(seed)
     )
-    last_turn = max_stones if model_plays_last_throw else max_stones - 1
 
     summaries: list[HeadToHeadSummary] = []
     for run_name, checkpoint_path in checkpoint_paths.items():
@@ -581,7 +580,7 @@ def evaluate_head_to_head(
                 model,
                 normalizer,
                 model_turns=frozenset(
-                    turn for turn in range(start_turn + 1, last_turn + 1)
+                    turn for turn in range(start_turn + 1, max_stones)
                     if turn % 2 == 1 - model_team
                 ),
                 model_team=model_team,
