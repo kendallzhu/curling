@@ -48,6 +48,8 @@ class SelfPlayConfig:
     training_iterations: int = 30
     learning_rate: float = 0.5
     robust_top_fraction: float = DEFAULT_ROBUST_TOP_FRACTION
+    # Model throws sample from softmax(value / T) over the robust pool; None keeps top-2-within-0.1.
+    exploration_temperature: float | None = None
     model_vs_greedy_game_fraction: float = 0.1
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 
@@ -114,6 +116,7 @@ def model_throw_policy(
         max_stones=config.max_stones,
         perturbations=config.perturbations,
         robust_top_fraction=config.robust_top_fraction,
+        temperature=config.exploration_temperature,
     )
 
 
@@ -427,6 +430,7 @@ def run_self_play(
                 "throw_search": {
                     "grid_size": list(config.grid_size),
                     "robust_top_fraction": config.robust_top_fraction,
+                    "exploration_temperature": config.exploration_temperature,
                     "perturbations": asdict(config.perturbations),
                 },
             },

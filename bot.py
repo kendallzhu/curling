@@ -107,16 +107,21 @@ def _select_robust_throws_and_scores(
     randomly_pick_between_top_n: int = 5,
     random_candidates_must_be_within: float = 0.1,
     rng: np.random.Generator | None = None,
+    temperature: float | None = None,
 ) -> tuple[Throws, np.ndarray, np.ndarray]:
     """Choose top exact candidates by their weighted perturbed value.
 
     Candidates use the standard candidate-major, state-minor layout. Exact
     scores are supplied by the caller, so only non-exact outcomes are scored.
     Picks uniformly among the best `randomly_pick_between_top_n` candidates whose weighted value is
-    within `random_candidates_must_be_within` of the best.
+    within `random_candidates_must_be_within` of the best. If `temperature` is
+    set, instead samples among all selected candidates with probability
+    proportional to exp((value - best) / temperature).
     """
     if randomly_pick_between_top_n < 1:
         raise ValueError("randomly_pick_between_top_n must be >= 1")
+    if temperature is not None and temperature <= 0:
+        raise ValueError("temperature must be positive")
     if rng is None:
         rng = np.random.default_rng()
     num_sims = sheet_states.x.shape[0]
@@ -159,13 +164,18 @@ def _select_robust_throws_and_scores(
         probabilities[exact_offset] * selected_exact_scores
         + noisy_scores @ perturbed_probabilities
     ).reshape(num_selected, num_sims)
-    n_pick = min(randomly_pick_between_top_n, num_selected)
-    order = np.argsort(weighted_scores, axis=0)[-n_pick:]
     cols = np.arange(num_sims)
-    top_values = weighted_scores[order, cols]
-    eligible = top_values >= top_values.max(axis=0) - random_candidates_must_be_within
-    keys = np.where(eligible, rng.random(eligible.shape), -1.0)
-    winners = order[keys.argmax(axis=0), cols]
+    if temperature is None:
+        n_pick = min(randomly_pick_between_top_n, num_selected)
+        order = np.argsort(weighted_scores, axis=0)[-n_pick:]
+        top_values = weighted_scores[order, cols]
+        eligible = top_values >= top_values.max(axis=0) - random_candidates_must_be_within
+        keys = np.where(eligible, rng.random(eligible.shape), -1.0)
+        winners = order[keys.argmax(axis=0), cols]
+    else:
+        # Gumbel-max sampling is an exact draw from softmax(value / temperature).
+        logits = weighted_scores / temperature
+        winners = (logits + rng.gumbel(size=logits.shape)).argmax(axis=0)
     chosen = top_candidates[winners, np.arange(num_sims)] * num_sims + np.arange(num_sims)
     return (
         Throws(
@@ -191,6 +201,7 @@ def select_robust_throws(
     randomly_pick_between_top_n: int = 2,
     random_candidates_must_be_within: float = 0.1,
     rng: np.random.Generator | None = None,
+    temperature: float | None = None,
 ) -> Throws:
     """Choose top exact candidates by their weighted perturbed value."""
     selected_throws, _, _ = _select_robust_throws_and_scores(
@@ -203,6 +214,7 @@ def select_robust_throws(
         randomly_pick_between_top_n=randomly_pick_between_top_n,
         random_candidates_must_be_within=random_candidates_must_be_within,
         rng=rng,
+        temperature=temperature,
     )
     return selected_throws
 

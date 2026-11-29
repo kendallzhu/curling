@@ -130,6 +130,38 @@ def test_candidate_tolerance_should_exclude_worse_candidates():
     assert selected.angle_deg[0] == 1.0
 
 
+def test_temperature_selection_should_vary_when_values_are_flat():
+    picks = {
+        _select_between_two_equal_candidates(seed, temperature=0.05)
+        for seed in range(20)
+    }
+    assert picks == {1.0, 2.0}
+
+
+def test_temperature_selection_should_not_pick_clearly_worse_candidates():
+    states = state.empty_board(1)
+    candidates = bot.Throws(
+        angle_deg=np.array([1.0, 2.0]),
+        speed=np.ones(2),
+        turn=np.zeros(2, dtype=int),
+        y_val=np.zeros(2),
+        team=np.zeros(2, dtype=int),
+    )
+    picks = {
+        float(bot.select_robust_throws(
+            sheet_states=states,
+            candidate_throws=candidates,
+            exact_scores=np.array([1.0, 0.0]),
+            scoring_function=lambda _s, t: np.where(t.angle_deg < 1.5, 1.0, 0.0),
+            top_fraction=1.0,
+            rng=np.random.default_rng(seed),
+            temperature=0.05,
+        ).angle_deg[0])
+        for seed in range(50)
+    }
+    assert picks == {1.0}
+
+
 def test_physics_should_ignore_not_in_play_placeholder_stones():
     board = SheetStates(
         first_team=np.array([0]),
