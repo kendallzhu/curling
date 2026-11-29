@@ -16,6 +16,7 @@ from presets import (
     guard_sheet_states,
 )
 from state import empty_board
+from self_play_policy import DEFAULT_ROBUST_TOP_FRACTION, safe_greedy_throw_policy
 
 STONES_PER_SIDE = 5
 from user_interface import (
@@ -42,6 +43,13 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
     bot_throw, bot_exact_score, bot_weighted_score = bot.get_throw_grid_search(
         sheet_states, team
     )
+    safe_greedy_policy = safe_greedy_throw_policy(
+        bot.ThrowsGridSearcher(num_angles=20, num_speeds=20, num_y_vals=6),
+        max_stones=2 * STONES_PER_SIDE,
+        perturbations=bot.DEFAULT_THROW_PERTURBATIONS,
+        robust_top_fraction=DEFAULT_ROBUST_TOP_FRACTION,
+    )
+    bot_throw_safe = safe_greedy_policy(sheet_states, team).get_throw(0)
     bot_throw_v, bot_v_exact_score, bot_v_weighted_score = None, None, None
     bot_v_score_probabilities = None
     stones_on_board = int(sheet_states.num_stones(0)[0] + sheet_states.num_stones(1)[0])
@@ -74,6 +82,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
         bot_v_exact_score,
         bot_v_weighted_score,
         bot_v_score_probabilities,
+        bot_throw_safe,
     )
 
 
@@ -172,6 +181,7 @@ if __name__ == "__main__":
     )
 
     ui_state.bot_throw = None
+    ui_state.bot_throw_safe = None
     ui_state.bot_throw_v = None
     ui_state.bot_v_score_probabilities = None
     ui_state.bot_v_score_team = None
@@ -235,6 +245,7 @@ if __name__ == "__main__":
                 bot_v_exact_score,
                 bot_v_weighted_score,
                 bot_v_score_probabilities,
+                bot_throw_safe,
             ) = _compute_bot_suggestions_interruptibly(
                 next_sheet_states,
                 next_team_to_play,
@@ -246,6 +257,7 @@ if __name__ == "__main__":
                 f"Bot exact score: {bot_exact_score}, weighted average score: {bot_weighted_score}"
             )
             ui_state.bot_throw = bot_throw
+            ui_state.bot_throw_safe = bot_throw_safe
 
             print("Bot V chosen throw:", bot_throw_v)
             if bot_v_exact_score is not None:

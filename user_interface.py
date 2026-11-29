@@ -56,6 +56,7 @@ class UIState:
     dragging_speed: bool = False
     dragging_y: bool = False
     bot_throw: Throw | None = None
+    bot_throw_safe: Throw | None = None
     bot_throw_v: Throw | None = None
     bot_v_score_probabilities: np.ndarray | None = None
     bot_v_score_team: int | None = None
@@ -297,6 +298,7 @@ def draw_panel(
     stones_left=None,
     bot_v_score_probabilities=None,
     bot_v_score_team=None,
+    bot_throw_safe=None,
 ):
     sw, sh = surface.get_size()
     panel_y = sh - PANEL_H
@@ -321,18 +323,27 @@ def draw_panel(
         (bot_btn_rect.x + 5, bot_btn_rect.y + 10),
     )
 
+    # Bot S-Greedy button
+    bot_safe_btn_rect = pygame.Rect(235, panel_y + 20, 80, 40)
+    safe_btn_color = (160, 100, 100) if bot_throw_safe else (80, 80, 80)
+    pygame.draw.rect(surface, safe_btn_color, bot_safe_btn_rect, border_radius=6)
+    surface.blit(
+        font.render("s-greedy", True, (255, 255, 255)),
+        (bot_safe_btn_rect.x + 6, bot_safe_btn_rect.y + 10),
+    )
+
     # Bot NN button
-    bot_v_btn_rect = pygame.Rect(235, panel_y + 20, 100, 40)
+    bot_v_btn_rect = pygame.Rect(325, panel_y + 20, 75, 40)
     v_btn_color = (120, 100, 160) if bot_throw_v else (80, 80, 80)
     pygame.draw.rect(surface, v_btn_color, bot_v_btn_rect, border_radius=6)
     surface.blit(
         font.render("Bot NN", True, (255, 255, 255)),
-        (bot_v_btn_rect.x + 12, bot_v_btn_rect.y + 10),
+        (bot_v_btn_rect.x + 9, bot_v_btn_rect.y + 10),
     )
 
     # Turn toggle
-    turn_x = 345
-    turn_rect = pygame.Rect(turn_x, panel_y + 20, 100, 40)
+    turn_x = 410
+    turn_rect = pygame.Rect(turn_x, panel_y + 20, 85, 40)
     pygame.draw.rect(surface, TURN_COLOURS[turn_val], turn_rect, border_radius=6)
     surface.blit(
         font.render(TURN_LABELS[turn_val], True, (255, 255, 255)),
@@ -340,7 +351,7 @@ def draw_panel(
     )
 
     # Angle slider
-    angle_x = 470
+    angle_x = 510
     slider_y = panel_y + 40
     slider_w = 140
     pygame.draw.rect(
@@ -359,7 +370,7 @@ def draw_panel(
     )
 
     # Speed slider
-    speed_x = 625
+    speed_x = 660
     pygame.draw.rect(
         surface,
         (100, 100, 100),
@@ -376,7 +387,7 @@ def draw_panel(
     )
 
     # Y offset slider
-    y_x = 800
+    y_x = 820
     pygame.draw.rect(
         surface,
         (100, 100, 100),
@@ -506,6 +517,7 @@ def draw_panel(
     return (
         btn_rect,
         bot_btn_rect,
+        bot_safe_btn_rect,
         bot_v_btn_rect,
         (angle_x, slider_y, slider_w),
         (speed_x, slider_y, slider_w),
@@ -538,6 +550,7 @@ def render_ui(
         stones_left,
         ui_state.bot_v_score_probabilities,
         ui_state.bot_v_score_team,
+        bot_throw_safe=ui_state.bot_throw_safe,
     )
 
 
@@ -585,6 +598,7 @@ def handle_mouse_input(
         (
             btn_rect,
             bot_btn_rect,
+            bot_safe_btn_rect,
             bot_v_btn_rect,
             (ax, ay, aw),
             (sx, sy, sw_),
@@ -601,6 +615,7 @@ def handle_mouse_input(
             ui_state.bot_throw_v,
             bot_v_score_probabilities=ui_state.bot_v_score_probabilities,
             bot_v_score_team=ui_state.bot_v_score_team,
+            bot_throw_safe=ui_state.bot_throw_safe,
         )
 
         angle_knob_x = int(
@@ -632,6 +647,11 @@ def handle_mouse_input(
                 next_sheet_states = _apply_throw(
                     ui_state, next_sheet_states, ui_state.bot_throw, update_controls=True
                 )
+        elif bot_safe_btn_rect.collidepoint(mx, my) and ui_state.bot_throw_safe:
+            if not current_sheet_states.is_any_stone_moving():
+                next_sheet_states = _apply_throw(
+                    ui_state, next_sheet_states, ui_state.bot_throw_safe, update_controls=True
+                )
         elif bot_v_btn_rect.collidepoint(mx, my) and ui_state.bot_throw_v:
             if not current_sheet_states.is_any_stone_moving():
                 next_sheet_states = _apply_throw(
@@ -651,6 +671,7 @@ def handle_mouse_input(
         elif new_nn_board_rect.collidepoint(mx, my) and reset_state_factory is not None:
             next_sheet_states = reset_state_factory()
             ui_state.bot_throw = None
+            ui_state.bot_throw_safe = None
             ui_state.bot_throw_v = None
             ui_state.bot_v_score_probabilities = None
             ui_state.bot_v_score_team = None
@@ -699,7 +720,7 @@ def handle_mouse_input(
     ):
         # Update slider values during drag
         mx, my = event.pos
-        _, _, _, (ax, ay, aw), (sx, sy, sw_), (yx, yy, yw), _ = draw_panel(
+        _, _, _, _, (ax, ay, aw), (sx, sy, sw_), (yx, yy, yw), _ = draw_panel(
             screen,
             ui_state.angle_val,
             ui_state.speed_val,
@@ -710,6 +731,7 @@ def handle_mouse_input(
             ui_state.bot_throw_v,
             bot_v_score_probabilities=ui_state.bot_v_score_probabilities,
             bot_v_score_team=ui_state.bot_v_score_team,
+            bot_throw_safe=ui_state.bot_throw_safe,
         )
         if ui_state.dragging_angle:
             t = max(0.0, min(1.0, (mx - ax) / aw))
