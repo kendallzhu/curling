@@ -122,3 +122,38 @@ def greedy_throw_policy(
         )
 
     return policy
+
+
+def safe_greedy_throw_policy(
+    searcher: ThrowsGridSearcher,
+    *,
+    max_stones: int,
+    perturbations: ThrowPerturbations,
+    robust_top_fraction: float | None,
+    rng: np.random.Generator | None = None,
+) -> ThrowPolicy:
+    """Greedy that averages the score with its worst case if one of our house stones is removed.
+
+    The final throw of the game uses plain greedy.
+    """
+    plain_policy = greedy_throw_policy(
+        searcher, perturbations=perturbations,
+        robust_top_fraction=robust_top_fraction, rng=rng,
+    )
+
+    def policy(states, team):
+        if states.x.shape[1] == max_stones - 1:
+            return plain_policy(states, team)
+
+        def utility(candidate_states):
+            return 0.5 * (
+                scoring.get_net_score_for_team(candidate_states, team)
+                + scoring.get_worst_net_score_if_own_house_stone_removed(candidate_states, team)
+            )
+
+        return _choose_throw(
+            states, team, searcher, utility, utility,
+            perturbations, robust_top_fraction, rng,
+        )
+
+    return policy
