@@ -177,6 +177,51 @@ def test_value_argmax_should_return_throw_and_scores():
     assert np.isfinite(weighted_score)
 
 
+def test_score_distribution_should_average_release_perturbations(monkeypatch):
+    class FakeNetwork:
+        num_stones = 2
+
+        def run(self, features):
+            x = features[:, 5]
+            return np.stack((-x, np.zeros_like(x), x), axis=1)[:, :, None]
+
+    def settle_with_angle_as_x(sheet_states):
+        x = sheet_states.x.copy()
+        x[:, -1] = sheet_states.velocities.theta[:, -1]
+        return SheetStates(
+            first_team=sheet_states.first_team,
+            x=x,
+            y=sheet_states.y,
+            velocities=Velocities(v=np.zeros_like(x), theta=np.zeros_like(x)),
+            rotation_directions=sheet_states.rotation_directions,
+        )
+
+    monkeypatch.setattr(
+        bot.cached_physics, "run_until_stopping", settle_with_angle_as_x
+    )
+    normalizer = dataset.Normalizer(
+        feature_means=np.zeros(13), feature_stdevs=np.ones(13)
+    )
+    throw = state.Throw(
+        angle_deg=1.0, speed=2.0, turn=0, y_val=2.0, team=0
+    )
+
+    actual = bot.predict_score_distribution_after_throw(
+        state.empty_board(1), throw,
+        neural_network=FakeNetwork(), normalizer=normalizer,
+    )
+
+    offsets = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
+    weights = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.probabilities)
+    angles = np.deg2rad(throw.angle_deg + offsets)
+    logits = np.stack((-angles, np.zeros_like(angles), angles), axis=1)
+    individual = np.exp(logits - logits.max(axis=1, keepdims=True))
+    individual /= individual.sum(axis=1, keepdims=True)
+    expected = np.average(individual, axis=0, weights=weights)
+
+    np.testing.assert_allclose(actual, expected)
+
+
 def test_value_argmax_should_load_sequential_checkpoints(tmp_path):
     from scratch import sequential_training
 

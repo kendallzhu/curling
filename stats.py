@@ -123,13 +123,31 @@ def create_prediction_dataframe(
     if probabilities.shape[0] != input_features.shape[0]:
         raise ValueError("network output and dataset have different numbers of rows")
 
+    return create_prediction_dataframe_from_probabilities(
+        probabilities, data.answers, score_values=score_values
+    )
+
+
+def create_prediction_dataframe_from_probabilities(
+    probabilities: np.ndarray,
+    answers: np.ndarray,
+    *,
+    score_values: np.ndarray | None = None,
+) -> pl.DataFrame:
+    """Create prediction rows from already-computed score distributions."""
+    probabilities = np.asarray(probabilities)
+    if probabilities.ndim != 2:
+        raise ValueError("probabilities must have shape (n, scores)")
+    if not np.all(np.isfinite(probabilities)) or np.any(probabilities < 0):
+        raise ValueError("probabilities must be finite and nonnegative")
+
     if score_values is None:
         half_width = probabilities.shape[1] // 2
         score_values = np.arange(-half_width, half_width + 1)
     score_values = np.asarray(score_values)
     if score_values.ndim != 1 or score_values.size != probabilities.shape[1]:
         raise ValueError("score_values must have one value per network output")
-    actual_indices = _score_indices(np.asarray(data.answers), score_values)
+    actual_indices = _score_indices(np.asarray(answers), score_values)
 
     return pl.DataFrame(
         {

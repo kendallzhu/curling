@@ -447,14 +447,29 @@ def predict_score_distribution_after_throw(
     neural_network: curling_nn.ValueNetwork,
     normalizer: Normalizer,
 ) -> np.ndarray | None:
-    """Predict final-score probabilities after this nominal throw settles.
+    """Predict final-score probabilities averaged over release perturbations.
 
     Probabilities are ordered from the throwing team's perspective, over scores
     from -num_stones_per_side through +num_stones_per_side. The model is not
     trained to predict from a full board, so a final-throw result returns None.
+    Each configured angle offset is simulated and scored by the network; the
+    resulting distributions are averaged using the configured probabilities.
     """
+    offsets = np.asarray(DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
+    weights = np.asarray(DEFAULT_THROW_PERTURBATIONS.probabilities)
+    num_sims = sheet_states.x.shape[0]
+    num_outcomes = offsets.size
+
+    outcome_states = tile_sheet_states(sheet_states, num_outcomes)
+    outcome_throws = Throws(
+        angle_deg=np.repeat(throw.angle_deg + offsets, num_sims),
+        speed=np.full(num_outcomes * num_sims, throw.speed),
+        turn=np.full(num_outcomes * num_sims, throw.turn),
+        y_val=np.full(num_outcomes * num_sims, throw.y_val),
+        team=np.full(num_outcomes * num_sims, throw.team),
+    )
     final_states = cached_physics.run_until_stopping(
-        sheet_states=add_new_stone(sheet_states, throw)
+        sheet_states=add_stones_from_throws(outcome_states, outcome_throws)
     )
     if final_states.x.shape[1] >= neural_network.num_stones:
         return None
@@ -464,10 +479,13 @@ def predict_score_distribution_after_throw(
         padded, normalizer, neural_network.num_stones
     )
     logits = neural_network.run(input_features[:, :, None])
-    probabilities = nn.softmax(logits).reshape(final_states.x.shape[0], -1)
+    probabilities = nn.softmax(logits).reshape(
+        num_outcomes, num_sims, -1
+    )
     if throw.team == 1:
-        probabilities = probabilities[:, ::-1]
-    return probabilities[0].copy()
+        probabilities = probabilities[:, :, ::-1]
+    weighted_probabilities = np.average(probabilities, axis=0, weights=weights)
+    return weighted_probabilities[0].copy()
 
 
 def get_throw_grid_search(state: SheetStates, team: int) -> tuple[Throw, float, float]:

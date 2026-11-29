@@ -55,7 +55,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 ### Demo and UI
 
-- `demo.py` – Preferred Pygame entry point. It runs the UI, physics, actual-score bot, and value-network suggestions for the second-to-last throw.
+- `demo.py` – Preferred Pygame entry point. It runs the UI, physics, actual-score bot, and value-network suggestions for the second-to-last throw. Its value model is `weights/self_play/round9_2k_v5_start6/checkpoints/m_12.npz`; `constants.value_network_weights_path` is a legacy default used by bot helpers when no model is supplied.
 - `user_interface.py` – Rendering, sliders, throw input, presets, and suggested-throw controls.
 - `presets.py` – Fixed demo boards: `demo_collisions_sheet_states` and `guard_sheet_states`.
 - `curling.py` – Older interactive entry point; use `demo.py` for the current demo.
