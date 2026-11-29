@@ -43,6 +43,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
         sheet_states, team
     )
     bot_throw_v, bot_v_exact_score, bot_v_weighted_score = None, None, None
+    bot_v_score_probabilities = None
     stones_on_board = int(sheet_states.num_stones(0)[0] + sheet_states.num_stones(1)[0])
     is_last_throw = stones_on_board >= v_network.num_stones - 1
     if not is_last_throw:  # model is not trained on the final throw
@@ -53,8 +54,18 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
                 neural_network=v_network,
                 normalizer=v_normalizer,
             )
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - keep the demo usable without NN
+            print(f"Bot NN throw search failed: {exc}")
+        else:
+            try:
+                bot_v_score_probabilities = bot.predict_score_distribution_after_throw(
+                    sheet_states,
+                    bot_throw_v,
+                    neural_network=v_network,
+                    normalizer=v_normalizer,
+                )
+            except Exception as exc:  # noqa: BLE001 - report missing forecast
+                print(f"Bot NN score forecast failed: {exc}")
     return (
         bot_throw,
         bot_exact_score,
@@ -62,6 +73,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
         bot_throw_v,
         bot_v_exact_score,
         bot_v_weighted_score,
+        bot_v_score_probabilities,
     )
 
 
@@ -139,9 +151,15 @@ if __name__ == "__main__":
     window_width = 1800 * monitor_size_multiplier
     window_height = window_width / 2 + PANEL_H
     screen = pygame.display.set_mode((window_width, window_height), pygame.RESIZABLE)
-    previous_sheet_states = generate_random_sheet_state_for_turn(
-        turn=5, rng=np.random.default_rng()
-    )  # guard_sheet_states()  # empty_board(1)
+    start_state_seeds = np.random.SeedSequence()
+
+    def new_nn_start_state():
+        seed = start_state_seeds.spawn(1)[0]
+        return generate_random_sheet_state_for_turn(
+            turn=5, rng=np.random.default_rng(seed)
+        )
+
+    previous_sheet_states = new_nn_start_state()  # guard_sheet_states()  # empty_board(1)
     timestep = 0.1
 
     ui_state = UIState()
@@ -149,10 +167,15 @@ if __name__ == "__main__":
         "weights/self_play/round9_2k_v5_start6/checkpoints/m_12.npz"
     )
 
-    next_team_to_play = 1
+    next_team_to_play = int(
+        previous_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
+    )
 
     ui_state.bot_throw = None
     ui_state.bot_throw_v = None
+    ui_state.bot_v_score_probabilities = None
+    ui_state.bot_v_score_team = None
+    ui_state.bot_suggestions_stale = False
 
     lag_tracker = LagTracker()
     has_state_changed = True
@@ -173,10 +196,9 @@ if __name__ == "__main__":
                 previous_sheet_states,
                 preset_states=(
                     demo_collisions_sheet_states,
-                    lambda: generate_random_sheet_state_for_turn(
-                        turn=5, rng=np.random.default_rng()
-                    ),
+                    new_nn_start_state,
                 ),
+                reset_state_factory=new_nn_start_state,
             )
             if (
                 next_sheet_states.is_any_stone_moving()
@@ -197,12 +219,12 @@ if __name__ == "__main__":
                 for team in (0, 1)
             ),
         )
-        if has_state_changed and not (next_sheet_states.is_any_stone_moving()):
-            next_team_to_play = (
-                next_team_to_play
-                if previous_sheet_states.num_stones(next_team_to_play)
-                < previous_sheet_states.num_stones(1 - next_team_to_play)
-                else 1 - next_team_to_play
+        if (
+            has_state_changed or ui_state.bot_suggestions_stale
+        ) and not next_sheet_states.is_any_stone_moving():
+            ui_state.bot_suggestions_stale = False
+            next_team_to_play = int(
+                next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
             )
             pygame.display.flip()
             (
@@ -212,6 +234,7 @@ if __name__ == "__main__":
                 bot_throw_v,
                 bot_v_exact_score,
                 bot_v_weighted_score,
+                bot_v_score_probabilities,
             ) = _compute_bot_suggestions_interruptibly(
                 next_sheet_states,
                 next_team_to_play,
@@ -230,6 +253,12 @@ if __name__ == "__main__":
                     f"Bot V exact score: {bot_v_exact_score}, weighted average score: {bot_v_weighted_score}"
                 )
             ui_state.bot_throw_v = bot_throw_v
+            ui_state.bot_v_score_probabilities = bot_v_score_probabilities
+            ui_state.bot_v_score_team = (
+                bot_throw_v.team
+                if bot_throw_v is not None and bot_v_score_probabilities is not None
+                else None
+            )
 
         pygame.display.flip()
 
