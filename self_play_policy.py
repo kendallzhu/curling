@@ -1,0 +1,58 @@
+"""Shared score and throw-selection helpers for self-play workflows."""
+
+from __future__ import annotations
+
+import numpy as np
+
+import sequential_training as seq
+import state
+from bot import ThrowPerturbations, ThrowsGridSearcher, select_robust_throws
+
+
+def _model_scores(model, normalizer, sheet_states, max_stones: int) -> np.ndarray:
+    features = seq.raw_padded_sheet_state_features(sheet_states, max_stones)
+    outputs = model.run(normalizer.normalize(features)[:, :, None])
+    return model.expected_score(outputs)
+
+
+def _choose_throw(
+    sheet_states: state.SheetStates,
+    team: int,
+    searcher: ThrowsGridSearcher,
+    exact_score,
+    perturbed_score,
+    perturbations: ThrowPerturbations,
+    robust_top_fraction: float | None,
+) -> state.Throws:
+    candidates, tiled_states = searcher.get_throws_for_num_sims(
+        team=team, sheet_states=sheet_states
+    )
+    candidate_states = seq.cached_physics.run_until_stopping(
+        sheet_states=tiled_states, throws=candidates
+    )
+    exact_scores = np.asarray(exact_score(candidate_states)).reshape(-1)
+    if robust_top_fraction is None:
+        num_states = sheet_states.x.shape[0]
+        winners = exact_scores.reshape(-1, num_states).argmax(axis=0)
+        indices = winners * num_states + np.arange(num_states)
+        return state.Throws(
+            angle_deg=candidates.angle_deg[indices], speed=candidates.speed[indices],
+            turn=candidates.turn[indices], y_val=candidates.y_val[indices],
+            team=candidates.team[indices],
+        )
+
+    def score_from_base(base_states, throws):
+        return perturbed_score(
+            seq.cached_physics.run_until_stopping(
+                sheet_states=base_states, throws=throws
+            )
+        )
+
+    return select_robust_throws(
+        sheet_states=sheet_states,
+        candidate_throws=candidates,
+        exact_scores=exact_scores,
+        scoring_function=score_from_base,
+        perturbations=perturbations,
+        top_fraction=robust_top_fraction,
+    )
