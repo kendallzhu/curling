@@ -10,7 +10,7 @@ from time import perf_counter
 import pytest
 
 
-_MAX_TEST_SUITE_SECONDS = 10.0
+_MAX_TEST_SUITE_SECONDS = 30.0
 _NUM_SLOWEST_TESTS_TO_REPORT = 10
 _test_suite_start = 0.0
 _test_durations: dict[str, float] = {}

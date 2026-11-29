@@ -57,6 +57,9 @@ class UIState:
     dragging_y: bool = False
     bot_throw: Throw | None = None
     bot_throw_v: Throw | None = None
+    bot_v_score_probabilities: np.ndarray | None = None
+    bot_v_score_team: int | None = None
+    bot_suggestions_stale: bool = False
     last_perturbation_offset_deg: float | None = None
     last_perturbation_probability: float | None = None
 
@@ -243,8 +246,13 @@ def get_preset_button_rects():
     return empty_rect, preset1_rect, preset2_rect
 
 
+def get_new_nn_board_button_rect():
+    return pygame.Rect(210, 20, 135, 40)
+
+
 def render_preset_buttons(surface):
     empty_rect, preset1_rect, preset2_rect = get_preset_button_rects()
+    new_nn_board_rect = get_new_nn_board_button_rect()
     font = pygame.font.SysFont(None, 24)
 
     pygame.draw.rect(surface, (80, 160, 80), empty_rect, border_radius=6)
@@ -265,6 +273,14 @@ def render_preset_buttons(surface):
         (preset2_rect.x + 12, preset2_rect.y + 10),
     )
 
+    pygame.draw.rect(
+        surface, (55, 115, 145), new_nn_board_rect, border_radius=6
+    )
+    surface.blit(
+        font.render("New NN board", True, (255, 255, 255)),
+        (new_nn_board_rect.x + 7, new_nn_board_rect.y + 10),
+    )
+
     return empty_rect, preset1_rect, preset2_rect
 
 
@@ -279,6 +295,8 @@ def draw_panel(
     bot_throw_v=None,
     hammer_team=None,
     stones_left=None,
+    bot_v_score_probabilities=None,
+    bot_v_score_team=None,
 ):
     sw, sh = surface.get_size()
     panel_y = sh - PANEL_H
@@ -407,6 +425,84 @@ def draw_panel(
         pygame.draw.rect(surface, (255, 255, 255), head.inflate(2, 2))
         pygame.draw.rect(surface, fill, head)
 
+    if bot_v_score_probabilities is not None and bot_v_score_team is not None:
+        probabilities = np.asarray(bot_v_score_probabilities, dtype=float).reshape(-1)
+        if probabilities.size:
+            chart_width = min(440, max(0, sw - 32))
+            chart_height = 194
+            chart_x = sw - chart_width - 16
+            chart_y = 16
+            chart = pygame.Surface((chart_width, chart_height), pygame.SRCALPHA)
+            chart_rect = chart.get_rect()
+            pygame.draw.rect(
+                chart, (28, 31, 40, 232), chart_rect, border_radius=8
+            )
+            pygame.draw.rect(
+                chart,
+                (185, 190, 205, 230),
+                chart_rect,
+                width=1,
+                border_radius=8,
+            )
+            title_font = pygame.font.SysFont(None, 20)
+            subtitle_font = pygame.font.SysFont(None, 17)
+            chart_font = pygame.font.SysFont(None, 16)
+            title = title_font.render(
+                "Bot NN final-score probabilities", True, (220, 220, 220)
+            )
+            chart.blit(title, (12, 8))
+            subtitle = subtitle_font.render(
+                "Nominal throw; scores from throwing team's perspective",
+                True,
+                (185, 190, 200),
+            )
+            chart.blit(subtitle, (12, 28))
+
+            baseline_y = chart_height - 37
+            max_bar_height = 76
+            max_probability = max(float(np.max(probabilities)), 1e-12)
+            chart_left = 12
+            chart_inner_width = chart_width - 24
+            slot_width = chart_inner_width / probabilities.size
+            bar_width = max(2, int(slot_width * 0.58))
+            team_prefix = "R" if bot_v_score_team == 0 else "Y"
+            for index, probability in enumerate(probabilities):
+                score_value = index - probabilities.size // 2
+                bar_height = max(
+                    1, int(max_bar_height * float(probability) / max_probability)
+                )
+                bar_x = int(
+                    chart_left + index * slot_width + (slot_width - bar_width) / 2
+                )
+                bar_y = baseline_y - bar_height
+                color = (
+                    (100, 190, 125)
+                    if score_value > 0
+                    else (205, 105, 105)
+                    if score_value < 0
+                    else (190, 185, 110)
+                )
+                pygame.draw.rect(chart, color, (bar_x, bar_y, bar_width, bar_height))
+                probability_label = chart_font.render(
+                    f"{probability:.0%}", True, (220, 220, 220)
+                )
+                chart.blit(
+                    probability_label,
+                    probability_label.get_rect(
+                        midbottom=(bar_x + bar_width // 2, bar_y - 2)
+                    ),
+                )
+                score_label = chart_font.render(
+                    f"{team_prefix} {score_value:+d}", True, (220, 220, 220)
+                )
+                chart.blit(
+                    score_label,
+                    score_label.get_rect(
+                        midtop=(bar_x + bar_width // 2, baseline_y + 3)
+                    ),
+                )
+            surface.blit(chart, (chart_x, chart_y))
+
     return (
         btn_rect,
         bot_btn_rect,
@@ -440,6 +536,8 @@ def render_ui(
         ui_state.bot_throw_v,
         hammer_team,
         stones_left,
+        ui_state.bot_v_score_probabilities,
+        ui_state.bot_v_score_team,
     )
 
 
@@ -470,13 +568,20 @@ def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_contro
 
 
 def handle_mouse_input(
-    event, screen, ui_state, score, current_sheet_states, preset_states=()
+    event,
+    screen,
+    ui_state,
+    score,
+    current_sheet_states,
+    preset_states=(),
+    reset_state_factory=None,
 ):
     next_sheet_states = current_sheet_states
     if event.type == pygame.MOUSEBUTTONDOWN:
         # Handle mouse button down events for UI interaction
         mx, my = event.pos
         empty_rect, preset1_rect, preset2_rect = get_preset_button_rects()
+        new_nn_board_rect = get_new_nn_board_button_rect()
         (
             btn_rect,
             bot_btn_rect,
@@ -494,6 +599,8 @@ def handle_mouse_input(
             score,
             ui_state.bot_throw,
             ui_state.bot_throw_v,
+            bot_v_score_probabilities=ui_state.bot_v_score_probabilities,
+            bot_v_score_team=ui_state.bot_v_score_team,
         )
 
         angle_knob_x = int(
@@ -541,6 +648,15 @@ def handle_mouse_input(
             # Load preset 2
             preset = preset_states[1]
             next_sheet_states = preset() if callable(preset) else preset
+        elif new_nn_board_rect.collidepoint(mx, my) and reset_state_factory is not None:
+            next_sheet_states = reset_state_factory()
+            ui_state.bot_throw = None
+            ui_state.bot_throw_v = None
+            ui_state.bot_v_score_probabilities = None
+            ui_state.bot_v_score_team = None
+            ui_state.bot_suggestions_stale = True
+            ui_state.last_perturbation_offset_deg = None
+            ui_state.last_perturbation_probability = None
         # Define slider bar rectangles for click detection
         angle_rect = pygame.Rect(ax, ay - SLIDER_BAR_OFFSET, aw, SLIDER_BAR_HEIGHT)
         speed_rect = pygame.Rect(sx, sy - SLIDER_BAR_OFFSET, sw_, SLIDER_BAR_HEIGHT)
@@ -592,6 +708,8 @@ def handle_mouse_input(
             score,
             ui_state.bot_throw,
             ui_state.bot_throw_v,
+            bot_v_score_probabilities=ui_state.bot_v_score_probabilities,
+            bot_v_score_team=ui_state.bot_v_score_team,
         )
         if ui_state.dragging_angle:
             t = max(0.0, min(1.0, (mx - ax) / aw))

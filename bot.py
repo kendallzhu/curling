@@ -440,6 +440,36 @@ def get_throw_v_argmax(
     )
 
 
+def predict_score_distribution_after_throw(
+    sheet_states: SheetStates,
+    throw: Throw,
+    *,
+    neural_network: curling_nn.ValueNetwork,
+    normalizer: Normalizer,
+) -> np.ndarray | None:
+    """Predict final-score probabilities after this nominal throw settles.
+
+    Probabilities are ordered from the throwing team's perspective, over scores
+    from -num_stones_per_side through +num_stones_per_side. The model is not
+    trained to predict from a full board, so a final-throw result returns None.
+    """
+    final_states = cached_physics.run_until_stopping(
+        sheet_states=add_new_stone(sheet_states, throw)
+    )
+    if final_states.x.shape[1] >= neural_network.num_stones:
+        return None
+
+    padded = curling_nn.pad_sheet_states(final_states, neural_network.num_stones)
+    input_features = curling_nn.ValueInputFeatures.create_of_sheet_states(
+        padded, normalizer, neural_network.num_stones
+    )
+    logits = neural_network.run(input_features[:, :, None])
+    probabilities = nn.softmax(logits).reshape(final_states.x.shape[0], -1)
+    if throw.team == 1:
+        probabilities = probabilities[:, ::-1]
+    return probabilities[0].copy()
+
+
 def get_throw_grid_search(state: SheetStates, team: int) -> tuple[Throw, float, float]:
     throw_searcher = ThrowsGridSearcher(num_angles=20, num_speeds=20, num_y_vals=6)
     policy = ArgmaxThrowPolicy.max_single_turn_score(throw_searcher=throw_searcher)
