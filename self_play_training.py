@@ -26,7 +26,11 @@ from bot import (
     perturb_throws,
 )
 import sequential_training as seq
-from self_play_policy import _choose_throw, _model_scores
+from self_play_policy import (
+    DEFAULT_ROBUST_TOP_FRACTION, ThrowPolicy,
+    greedy_throw_policy as _greedy_throw_policy,
+    model_throw_policy as _model_throw_policy,
+)
 
 
 @dataclass(frozen=True)
@@ -43,7 +47,7 @@ class SelfPlayConfig:
     batch_size: int = 100
     training_iterations: int = 30
     learning_rate: float = 0.5
-    robust_top_fraction: float = 0.05
+    robust_top_fraction: float = DEFAULT_ROBUST_TOP_FRACTION
     model_vs_greedy_game_fraction: float = 0.1
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 
@@ -99,48 +103,28 @@ class SelfPlayIteration(TypedDict):
     epoch_metrics: list[EpochMetrics]
 
 
-ThrowPolicy = Callable[[state.SheetStates, int], state.Throws]
-
-
 def model_throw_policy(
     model,
     normalizer: dataset.Normalizer,
     searcher: ThrowsGridSearcher,
     config: SelfPlayConfig,
 ) -> ThrowPolicy:
-    """Robust grid search that ranks candidates by the value network."""
-
-    def policy(states, team):
-        def utility(candidate_states):
-            scores = _model_scores(
-                model, normalizer,
-                _pad_states(candidate_states, config.max_stones), config.max_stones,
-            )
-            return scores if team == 0 else -scores
-
-        return _choose_throw(
-            states, team, searcher, utility, utility,
-            config.perturbations, config.robust_top_fraction,
-        )
-
-    return policy
+    return _model_throw_policy(
+        model, normalizer, searcher,
+        max_stones=config.max_stones,
+        perturbations=config.perturbations,
+        robust_top_fraction=config.robust_top_fraction,
+    )
 
 
 def greedy_throw_policy(
     searcher: ThrowsGridSearcher, config: SelfPlayConfig
 ) -> ThrowPolicy:
-    """Robust grid search that ranks candidates by the actual resulting score."""
-
-    def policy(states, team):
-        def utility(candidate_states):
-            return scoring.get_net_score_for_team(candidate_states, team)
-
-        return _choose_throw(
-            states, team, searcher, utility, utility,
-            config.perturbations, config.robust_top_fraction,
-        )
-
-    return policy
+    return _greedy_throw_policy(
+        searcher,
+        perturbations=config.perturbations,
+        robust_top_fraction=config.robust_top_fraction,
+    )
 
 
 def rollout_games(

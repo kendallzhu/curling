@@ -8,7 +8,6 @@ from typing import Any, TypedDict, cast
 
 import numpy as np
 
-import curling_nn
 import dataset
 import nn
 import scoring
@@ -18,10 +17,9 @@ from bot import (
     perturb_throws,
 )
 import sequential_training as seq
-from self_play_policy import _choose_throw, _model_scores
-
-_pad_states = curling_nn.pad_sheet_states
-
+from self_play_policy import (
+    DEFAULT_ROBUST_TOP_FRACTION, greedy_throw_policy, model_throw_policy,
+)
 
 _EVALUATION_SEARCH_STREAMS = {
     "single_odd": 1,
@@ -106,43 +104,6 @@ def evaluate_checkpoint_on_training_data(
     }
 
 
-def _greedy_model_throw(sheet_states, model, normalizer, searcher, max_stones):
-    team = int(sheet_states.next_team_to_play()[0])
-
-    def utility(states):
-        scores = _model_scores(
-            model, normalizer, _pad_states(states, max_stones), max_stones
-        )
-        return scores if team == 0 else -scores
-
-    return _choose_throw(
-        sheet_states,
-        team,
-        searcher,
-        utility,
-        utility,
-        ThrowPerturbations(angle_offsets_deg=(0.0,), probabilities=(1.0,)),
-        None,
-    )
-
-
-def _greedy_grid_throw(sheet_states, searcher):
-    team = int(sheet_states.next_team_to_play()[0])
-
-    def utility(states):
-        return scoring.get_net_score_for_team(states, team)
-
-    return _choose_throw(
-        sheet_states,
-        team,
-        searcher,
-        utility,
-        utility,
-        ThrowPerturbations(angle_offsets_deg=(0.0,), probabilities=(1.0,)),
-        None,
-    )
-
-
 def _evaluate_policy_group(
     initial_states: state.SheetStates,
     model,
@@ -180,26 +141,41 @@ def _rollout_policy_group(
     max_stones: int,
     record_throws: bool,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
+    robust_top_fraction: float | None = DEFAULT_ROBUST_TOP_FRACTION,
     perturbation_seed: int = 0,
     search_seed: int = 0,
 ) -> tuple[np.ndarray, list[list[state.Throw]] | None]:
-    """Roll out a policy group and optionally retain each game's throws."""
+    """Roll out a policy group and optionally retain each game's throws.
+
+    Throw selection matches self-play: robust grid search, then perturbation.
+    """
     # Fixed seed gives every policy the same noise draw per game and turn.
     perturbation_rng = np.random.default_rng(perturbation_seed)
     current = initial_states
     searcher = ThrowsGridSearcher(*grid_size, rng=np.random.default_rng(search_seed))
+    # Seeds the random tie-break among near-best robust candidates.
+    selection_rng = np.random.default_rng([search_seed, 1])
+    greedy_policy = greedy_throw_policy(
+        searcher, perturbations=perturbations,
+        robust_top_fraction=robust_top_fraction, rng=selection_rng,
+    )
+    model_policy = None if model is None or normalizer is None else model_throw_policy(
+        model, normalizer, searcher, max_stones=max_stones,
+        perturbations=perturbations, robust_top_fraction=robust_top_fraction,
+        rng=selection_rng,
+    )
     throw_history = [[] for _ in range(initial_states.x.shape[0])] if record_throws else None
     # The supplied state contains all stones from earlier turns. This also
     # lets parity evaluations start before turn 6 while preserving the existing
     # turn-7-through-10 single-turn comparisons.
     first_turn = initial_states.x.shape[1] + 1
     for turn in range(first_turn, max_stones + 1):
+        team = int(current.next_team_to_play()[0])
         if turn in model_turns:
-            throws = _greedy_model_throw(
-                current, model, normalizer, searcher, max_stones
-            )
+            assert model_policy is not None
+            throws = model_policy(current, team)
         else:
-            throws = _greedy_grid_throw(current, searcher)
+            throws = greedy_policy(current, team)
         throws = perturb_throws(throws, perturbations, perturbation_rng)
         if throw_history is not None:
             for game_index in range(len(throw_history)):

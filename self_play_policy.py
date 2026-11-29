@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
+import curling_nn
+import dataset
+import scoring
 import sequential_training as seq
 import state
 from bot import ThrowPerturbations, ThrowsGridSearcher, select_robust_throws
+
+DEFAULT_ROBUST_TOP_FRACTION = 0.05
+
+ThrowPolicy = Callable[[state.SheetStates, int], state.Throws]
 
 
 def _model_scores(model, normalizer, sheet_states, max_stones: int) -> np.ndarray:
@@ -23,6 +32,7 @@ def _choose_throw(
     perturbed_score,
     perturbations: ThrowPerturbations,
     robust_top_fraction: float | None,
+    rng: np.random.Generator | None = None,
 ) -> state.Throws:
     candidates, tiled_states = searcher.get_throws_for_num_sims(
         team=team, sheet_states=sheet_states
@@ -55,4 +65,54 @@ def _choose_throw(
         scoring_function=score_from_base,
         perturbations=perturbations,
         top_fraction=robust_top_fraction,
+        rng=rng,
     )
+
+
+def model_throw_policy(
+    model,
+    normalizer: dataset.Normalizer,
+    searcher: ThrowsGridSearcher,
+    *,
+    max_stones: int,
+    perturbations: ThrowPerturbations,
+    robust_top_fraction: float | None,
+    rng: np.random.Generator | None = None,
+) -> ThrowPolicy:
+    """Robust grid search that ranks candidates by the value network."""
+
+    def policy(states, team):
+        def utility(candidate_states):
+            scores = _model_scores(
+                model, normalizer,
+                curling_nn.pad_sheet_states(candidate_states, max_stones), max_stones,
+            )
+            return scores if team == 0 else -scores
+
+        return _choose_throw(
+            states, team, searcher, utility, utility,
+            perturbations, robust_top_fraction, rng,
+        )
+
+    return policy
+
+
+def greedy_throw_policy(
+    searcher: ThrowsGridSearcher,
+    *,
+    perturbations: ThrowPerturbations,
+    robust_top_fraction: float | None,
+    rng: np.random.Generator | None = None,
+) -> ThrowPolicy:
+    """Robust grid search that ranks candidates by the actual resulting score."""
+
+    def policy(states, team):
+        def utility(candidate_states):
+            return scoring.get_net_score_for_team(candidate_states, team)
+
+        return _choose_throw(
+            states, team, searcher, utility, utility,
+            perturbations, robust_top_fraction, rng,
+        )
+
+    return policy
