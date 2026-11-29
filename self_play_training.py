@@ -110,23 +110,28 @@ def model_throw_policy(
     normalizer: dataset.Normalizer,
     searcher: ThrowsGridSearcher,
     config: SelfPlayConfig,
+    rng: np.random.Generator | None = None,
 ) -> ThrowPolicy:
     return _model_throw_policy(
         model, normalizer, searcher,
         max_stones=config.max_stones,
         perturbations=config.perturbations,
         robust_top_fraction=config.robust_top_fraction,
+        rng=rng,
         temperature=config.exploration_temperature,
     )
 
 
 def greedy_throw_policy(
-    searcher: ThrowsGridSearcher, config: SelfPlayConfig
+    searcher: ThrowsGridSearcher,
+    config: SelfPlayConfig,
+    rng: np.random.Generator | None = None,
 ) -> ThrowPolicy:
     return _greedy_throw_policy(
         searcher,
         perturbations=config.perturbations,
         robust_top_fraction=config.robust_top_fraction,
+        rng=rng,
     )
 
 
@@ -143,7 +148,7 @@ def rollout_games(
     The last throw always uses the actual-score policy.
     """
     final_policy = greedy_throw_policy(
-        ThrowsGridSearcher(*config.grid_size), config
+        ThrowsGridSearcher(*config.grid_size, rng=rng), config, rng
     )
     current = start_states
     visited = []
@@ -214,8 +219,8 @@ def generate_self_play_batch(
     """Generate labeled states from a sampled turn through the penultimate turn."""
     num_games = config.num_states if num_games is None else num_games
     start = _generate_start_states(num_games, config=config, rng=rng)
-    searcher = ThrowsGridSearcher(*config.grid_size)
-    model_policy = model_throw_policy(model, normalizer, searcher, config)
+    searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
+    model_policy = model_throw_policy(model, normalizer, searcher, config, rng)
     return _generate_labeled_rollout(
         start, model_policy, model_policy, config=config, rng=rng
     )
@@ -237,9 +242,9 @@ def generate_model_vs_greedy_batch(
     if rng.integers(2):
         model_teams = 1 - model_teams
 
-    searcher = ThrowsGridSearcher(*config.grid_size)
-    model_policy = model_throw_policy(model, normalizer, searcher, config)
-    greedy_policy = greedy_throw_policy(searcher, config)
+    searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
+    model_policy = model_throw_policy(model, normalizer, searcher, config, rng)
+    greedy_policy = greedy_throw_policy(searcher, config, rng)
     batches = []
     for model_team in (0, 1):
         team_games = int(np.count_nonzero(model_teams == model_team))
