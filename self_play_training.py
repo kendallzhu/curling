@@ -27,7 +27,7 @@ from bot import (
 )
 import sequential_training as seq
 from self_play_policy import (
-    DEFAULT_ROBUST_TOP_FRACTION, ThrowPolicy,
+    DEFAULT_EXPLORATION_TEMPERATURE, DEFAULT_ROBUST_TOP_FRACTION, ThrowPolicy,
     greedy_throw_policy as _greedy_throw_policy,
     model_throw_policy as _model_throw_policy,
 )
@@ -49,7 +49,7 @@ class SelfPlayConfig:
     learning_rate: float = 0.5
     robust_top_fraction: float = DEFAULT_ROBUST_TOP_FRACTION
     # Model throws sample from softmax(value / T) over the robust pool; None keeps top-2-within-0.1.
-    exploration_temperature: float | None = None
+    exploration_temperature: float | None = DEFAULT_EXPLORATION_TEMPERATURE
     model_vs_greedy_game_fraction: float = 0.1
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 

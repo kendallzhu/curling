@@ -14,6 +14,7 @@ import state
 from bot import ThrowPerturbations, ThrowsGridSearcher, select_robust_throws
 
 DEFAULT_ROBUST_TOP_FRACTION = 0.05
+DEFAULT_EXPLORATION_TEMPERATURE = 0.03
 
 ThrowPolicy = Callable[[state.SheetStates, int], state.Throws]
 
