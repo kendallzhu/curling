@@ -558,7 +558,7 @@ class HeadToHeadSummary(TypedDict):
 
 def evaluate_head_to_head(
     *,
-    checkpoint_paths: dict[str, str | Path],
+    checkpoint_paths: dict[str, str | Path | None],
     num_games: int = 100,
     start_turn: int = 0,
     seed: int = 2026,
@@ -569,6 +569,7 @@ def evaluate_head_to_head(
     """Play model vs greedy on shared start boards, once from each seat.
 
     `opponent` is 'greedy' or 'safe_greedy' and controls every non-model turn.
+    A checkpoint path of None plays `opponent` against itself, as a baseline.
     Scores are net scores from the model team's side. Groups are
     ``model_team_0``, ``model_team_1``, and ``both``. Team 0 throws odd turns.
     The last throw is always greedy, as in training.
@@ -585,7 +586,10 @@ def evaluate_head_to_head(
 
     summaries: list[HeadToHeadSummary] = []
     for run_name, checkpoint_path in checkpoint_paths.items():
-        model, normalizer = seq.load_model(checkpoint_path)
+        if checkpoint_path is None:
+            model = normalizer = None
+        else:
+            model, normalizer = seq.load_model(checkpoint_path)
         scores_by_team = {}
         for model_team in (0, 1):
             scores_by_team[model_team], _ = _rollout_policy_group(
@@ -594,7 +598,7 @@ def evaluate_head_to_head(
                 normalizer,
                 model_turns=frozenset(
                     turn for turn in range(start_turn + 1, max_stones)
-                    if turn % 2 == 1 - model_team
+                    if model is not None and turn % 2 == 1 - model_team
                 ),
                 model_team=model_team,
                 grid_size=grid_size,

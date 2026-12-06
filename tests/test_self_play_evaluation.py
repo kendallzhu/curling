@@ -155,3 +155,17 @@ def test_head_to_head_can_play_against_safe_greedy(tmp_path):
     )
 
     assert [s["num_games"] for s in summaries] == [2, 2, 4]
+
+
+def test_head_to_head_baseline_plays_opponent_against_itself():
+    summaries = self_play_evaluation.evaluate_head_to_head(
+        checkpoint_paths={"greedy vs itself": None},
+        num_games=2,
+        start_turn=0,
+        seed=3,
+        grid_size=(2, 2, 2),
+    )
+
+    assert [s["group"] for s in summaries] == ["model_team_0", "model_team_1", "both"]
+    assert [s["num_games"] for s in summaries] == [2, 2, 4]
+    assert {s["run"] for s in summaries} == {"greedy vs itself"}

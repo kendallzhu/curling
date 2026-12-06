@@ -58,6 +58,7 @@ _NOTEBOOK_SETTING_NAMES = (
     "learning_rate",
     "model_vs_greedy_game_fraction",
     "model_vs_plain_greedy_game_fraction",
+    "exploration_temperature",
     "resume_from",
     "self_play_run_name",
     "self_play_artifact_dir",
@@ -114,6 +115,7 @@ def _make_notebook_setup(
     learning_rate: float,
     model_vs_greedy_game_fraction: float,
     model_vs_plain_greedy_game_fraction: float,
+    exploration_temperature: float | None,
     resume_from: int | None,
     self_play_run_name: str,
     self_play_artifact_dir: str | Path | None,
@@ -176,6 +178,7 @@ def _make_notebook_setup(
         robust_top_fraction=robust_top_fraction,
         model_vs_greedy_game_fraction=model_vs_greedy_game_fraction,
         model_vs_plain_greedy_game_fraction=model_vs_plain_greedy_game_fraction,
+        exploration_temperature=exploration_temperature,
         perturbations=perturbations,
     )
 
