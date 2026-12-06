@@ -43,19 +43,47 @@ class CurlingPolicy(Protocol):
 
 @dataclass(frozen=True)
 class ThrowPerturbations:
-    """Discrete release-angle outcomes used to rank candidate throws."""
+    """Discrete release outcomes used to rank candidate throws.
 
-    angle_offsets_deg: tuple[float, ...] = (0.0, -0.2, 0.2, -0.4, 0.4)
-    probabilities: tuple[float, ...] = (0.4, 0.2, 0.2, 0.1, 0.1)
+    Outcome i shifts the angle by `angle_offsets_deg[i]` and the speed by
+    `speed_offsets[i]` (zeros if omitted), with chance `probabilities[i]`.
+    Exactly one outcome must be the unperturbed (0, 0) release.
+    """
+
+    angle_offsets_deg: tuple[float, ...]
+    probabilities: tuple[float, ...]
+    speed_offsets: tuple[float, ...] | None = None
 
     def __post_init__(self):
-        if len(self.angle_offsets_deg) != len(self.probabilities):
-            raise ValueError("angle offsets and probabilities must have the same length")
-        if not self.angle_offsets_deg or not np.isclose(sum(self.probabilities), 1.0):
+        if self.speed_offsets is None:
+            object.__setattr__(self, "speed_offsets", (0.0,) * len(self.angle_offsets_deg))
+        if not (
+            len(self.angle_offsets_deg) == len(self.probabilities) == len(self.speed_offsets)
+        ):
+            raise ValueError("offsets and probabilities must have the same length")
+        if not self.probabilities or not np.isclose(sum(self.probabilities), 1.0):
             raise ValueError("perturbation probabilities must sum to one")
+        if self.exact_outcome_indices().size != 1:
+            raise ValueError("exactly one perturbation outcome must be unperturbed")
+
+    def exact_outcome_indices(self) -> np.ndarray:
+        no_change = (np.asarray(self.angle_offsets_deg) == 0.0) & (
+            np.asarray(self.speed_offsets) == 0.0
+        )
+        return np.flatnonzero(no_change)
+
+    def probability_of(self, angle_offset_deg: float, speed_offset: float) -> float:
+        match = np.isclose(self.angle_offsets_deg, angle_offset_deg) & np.isclose(
+            self.speed_offsets, speed_offset
+        )
+        return float(np.asarray(self.probabilities)[match][0])
 
 
-DEFAULT_THROW_PERTURBATIONS = ThrowPerturbations()
+DEFAULT_THROW_PERTURBATIONS = ThrowPerturbations(
+    angle_offsets_deg=(0.0, -0.2, 0.2, -0.4, 0.4, 0.0, 0.0, 0.0, 0.0),
+    probabilities=(0.3, 0.15, 0.15, 0.05, 0.05, 0.1, 0.1, 0.05, 0.05),
+    speed_offsets=(0.0, 0.0, 0.0, 0.0, 0.0, -0.02, 0.02, -0.04, 0.04),
+)
 
 
 def perturb_throws(
@@ -63,16 +91,17 @@ def perturb_throws(
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
     rng: np.random.Generator | None = None,
 ) -> Throws:
-    """Sample one release-angle offset per throw."""
+    """Sample one release outcome (angle and speed offset) per throw."""
     rng = rng if rng is not None else np.random.default_rng()
-    offsets = rng.choice(
-        np.asarray(perturbations.angle_offsets_deg),
+    outcomes = rng.choice(
+        len(perturbations.probabilities),
         size=len(throws.angle_deg),
         p=perturbations.probabilities,
     )
     return Throws(
-        angle_deg=np.asarray(throws.angle_deg) + offsets,
-        speed=throws.speed,
+        angle_deg=np.asarray(throws.angle_deg)
+        + np.asarray(perturbations.angle_offsets_deg)[outcomes],
+        speed=np.asarray(throws.speed) + np.asarray(perturbations.speed_offsets)[outcomes],
         turn=throws.turn,
         y_val=throws.y_val,
         team=throws.team,
@@ -83,13 +112,11 @@ def perturb_throw(
     throw: Throw,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
 ) -> Throw:
-    """Sample a release from the fixed angle perturbation distribution."""
-    angle_offset = np.random.choice(
-        perturbations.angle_offsets_deg, p=perturbations.probabilities
-    )
+    """Sample a release from the fixed perturbation distribution."""
+    outcome = np.random.choice(len(perturbations.probabilities), p=perturbations.probabilities)
     return Throw(
-        angle_deg=throw.angle_deg + angle_offset,
-        speed=throw.speed,
+        angle_deg=throw.angle_deg + perturbations.angle_offsets_deg[outcome],
+        speed=throw.speed + perturbations.speed_offsets[outcome],
         turn=throw.turn,
         y_val=throw.y_val,
         team=throw.team,
@@ -140,25 +167,27 @@ def _select_robust_throws_and_scores(
     candidate_indices = (top_candidates * num_sims + sim_indices).ravel()
     selected_exact_scores = scores[top_candidates, sim_indices].ravel()
 
-    offsets = np.asarray(perturbations.angle_offsets_deg)
     probabilities = np.asarray(perturbations.probabilities)
-    exact_offset = int(np.flatnonzero(offsets == 0.0)[0])
-    perturbed_offsets = np.delete(offsets, exact_offset)
+    exact_offset = int(perturbations.exact_outcome_indices()[0])
+    perturbed_angles = np.delete(np.asarray(perturbations.angle_offsets_deg), exact_offset)
+    perturbed_speeds = np.delete(np.asarray(perturbations.speed_offsets), exact_offset)
     perturbed_probabilities = np.delete(probabilities, exact_offset)
-    repeated_indices = np.repeat(candidate_indices, perturbed_offsets.size)
+    num_perturbed = perturbed_probabilities.size
+    repeated_indices = np.repeat(candidate_indices, num_perturbed)
     noisy_throws = Throws(
         angle_deg=candidate_throws.angle_deg[repeated_indices]
-        + np.tile(perturbed_offsets, candidate_indices.size),
-        speed=candidate_throws.speed[repeated_indices],
+        + np.tile(perturbed_angles, candidate_indices.size),
+        speed=candidate_throws.speed[repeated_indices]
+        + np.tile(perturbed_speeds, candidate_indices.size),
         turn=candidate_throws.turn[repeated_indices],
         y_val=candidate_throws.y_val[repeated_indices],
         team=candidate_throws.team[repeated_indices],
     )
     noisy_states = take_sheet_states(
-        sheet_states, np.repeat(sim_indices.ravel(), perturbed_offsets.size)
+        sheet_states, np.repeat(sim_indices.ravel(), num_perturbed)
     )
     noisy_scores = scoring_function(noisy_states, noisy_throws).reshape(
-        candidate_indices.size, perturbed_offsets.size
+        candidate_indices.size, num_perturbed
     )
     weighted_scores = (
         probabilities[exact_offset] * selected_exact_scores
@@ -464,18 +493,19 @@ def predict_score_distribution_after_throw(
     Probabilities are ordered from the throwing team's perspective, over scores
     from -num_stones_per_side through +num_stones_per_side. The model is not
     trained to predict from a full board, so a final-throw result returns None.
-    Each configured angle offset is simulated and scored by the network; the
+    Each configured release outcome is simulated and scored by the network; the
     resulting distributions are averaged using the configured probabilities.
     """
-    offsets = np.asarray(DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
+    angle_offsets = np.asarray(DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
+    speed_offsets = np.asarray(DEFAULT_THROW_PERTURBATIONS.speed_offsets)
     weights = np.asarray(DEFAULT_THROW_PERTURBATIONS.probabilities)
     num_sims = sheet_states.x.shape[0]
-    num_outcomes = offsets.size
+    num_outcomes = angle_offsets.size
 
     outcome_states = tile_sheet_states(sheet_states, num_outcomes)
     outcome_throws = Throws(
-        angle_deg=np.repeat(throw.angle_deg + offsets, num_sims),
-        speed=np.full(num_outcomes * num_sims, throw.speed),
+        angle_deg=np.repeat(throw.angle_deg + angle_offsets, num_sims),
+        speed=np.repeat(throw.speed + speed_offsets, num_sims),
         turn=np.full(num_outcomes * num_sims, throw.turn),
         y_val=np.full(num_outcomes * num_sims, throw.y_val),
         team=np.full(num_outcomes * num_sims, throw.team),

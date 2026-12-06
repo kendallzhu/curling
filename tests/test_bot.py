@@ -209,6 +209,42 @@ def test_value_argmax_should_return_throw_and_scores():
     assert np.isfinite(weighted_score)
 
 
+def test_robust_throw_selection_should_score_speed_perturbed_outcomes():
+    states = SheetStates(
+        first_team=np.array([0]),
+        x=np.zeros((1, 0)),
+        y=np.zeros((1, 0)),
+        velocities=Velocities(v=np.zeros((1, 0)), theta=np.zeros((1, 0))),
+        rotation_directions=np.zeros((1, 0), dtype=int),
+    )
+    candidates = bot.Throws(
+        angle_deg=np.zeros(2),
+        speed=np.array([2.0, 2.2]),
+        turn=np.zeros(2, dtype=int),
+        y_val=np.zeros(2),
+        team=np.zeros(2, dtype=int),
+    )
+    # Speed 2.2 is the best exact throw but loses its score when sped up.
+    scores_seen = []
+
+    def score_throws(_states, throws):
+        scores_seen.extend(throws.speed.tolist())
+        return np.where(throws.speed > 2.25, -10.0, 1.0)
+
+    selected = bot.select_robust_throws(
+        sheet_states=states,
+        candidate_throws=candidates,
+        exact_scores=np.array([1.0, 1.5]),
+        scoring_function=score_throws,
+        perturbations=bot.ThrowPerturbations((0.0, 0.0, 0.0), (0.5, 0.25, 0.25), (0.0, -0.1, 0.1)),
+        top_fraction=1.0,
+        randomly_pick_between_top_n=1,
+    )
+
+    assert np.allclose(sorted(scores_seen), [1.9, 2.1, 2.1, 2.3])
+    assert selected.speed[0] == 2.0
+
+
 def test_score_distribution_should_average_release_perturbations(monkeypatch):
     class FakeNetwork:
         num_stones = 2
@@ -243,9 +279,9 @@ def test_score_distribution_should_average_release_perturbations(monkeypatch):
         neural_network=FakeNetwork(), normalizer=normalizer,
     )
 
-    offsets = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
+    angle_offsets = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
     weights = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.probabilities)
-    angles = np.deg2rad(throw.angle_deg + offsets)
+    angles = np.deg2rad(throw.angle_deg + angle_offsets)
     logits = np.stack((-angles, np.zeros_like(angles), angles), axis=1)
     individual = np.exp(logits - logits.max(axis=1, keepdims=True))
     individual /= individual.sum(axis=1, keepdims=True)

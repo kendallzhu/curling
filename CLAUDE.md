@@ -26,13 +26,13 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
   - `ThrowsGridSearcher` generates candidate throws in candidate-major/state-minor order.
   - `RandomThrows` generates random candidates.
   - `score_throws_by_net_score` runs physics and scores candidates.
-  - `get_throw_grid_search` chooses a throw by weighted fixed-angle robustness.
+  - `get_throw_grid_search` chooses a throw by weighted release-perturbation robustness.
   - `ArgmaxThrowPolicy` supports actual-score and value-network scoring.
   - `get_throw_v_argmax` loads saved weights when a network is not supplied.
 - `data_generation.py` – Dataset and batched throw-selection helpers.
   - `random_sheet_states` creates random boards.
   - `sample_throws_by_score_for_sheets` samples throws by score.
-  - `best_throws_for_sheets` selects robust throws using fixed weighted angle offsets. It returns only `Throws`, in the same order as the input states.
+  - `best_throws_for_sheets` selects robust throws using the weighted release perturbations. It returns only `Throws`, in the same order as the input states.
   - `score_throws_by_actual_score` applies throws, runs physics, and returns actual net scores.
   - `combine_throw_datasets` concatenates `(Throws, SheetStates)` datasets.
 
@@ -77,7 +77,7 @@ Searchers return throws and tiled states in candidate-major/state-minor order. F
 
 ### Robustness
 
-Robustness ranks the top 5% of exact-score candidates using the release-angle distribution in `bot.DEFAULT_THROW_PERTURBATIONS`, the single switch for throw noise (currently 0.0 degrees 40%, ±0.2 degrees 20% each, ±0.4 degrees 10% each). Offset 0.0 must stay first.
+Robustness ranks the top 5% of exact-score candidates using the release-outcome distribution in `bot.DEFAULT_THROW_PERTURBATIONS`, the single switch for throw noise: parallel `angle_offsets_deg`, `speed_offsets` and `probabilities` tuples (currently exact 30%, angle ±0.2 degrees 15% each, angle ±0.4 degrees 5% each, speed ±0.02 10% each, speed ±0.04 5% each). Exactly one outcome must be the unperturbed (0, 0) release. Speeds are not clamped to the release range.
 
 ### Generated JSON files
 

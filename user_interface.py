@@ -62,6 +62,7 @@ class UIState:
     bot_v_score_team: int | None = None
     bot_suggestions_stale: bool = False
     last_perturbation_offset_deg: float | None = None
+    last_perturbation_speed_offset: float = 0.0
     last_perturbation_probability: float | None = None
 
     def to_next_throw(self, team: int) -> Throw:
@@ -158,6 +159,7 @@ def render_add_stone_preview(
     throw: Throw,
     perturbation_offset_deg: float | None = None,
     perturbation_probability: float | None = None,
+    perturbation_speed_offset: float = 0.0,
 ):
     color = TEAM_0_COLOR if throw.team == 0 else TEAM_1_COLOR
     sw, sh = surface.get_size()
@@ -195,11 +197,12 @@ def render_add_stone_preview(
     pygame.draw.line(surface, color, (end_x, end_y), (right_x, right_y), 3)
 
     if perturbation_probability is not None:
-        if perturbation_offset_deg == 0.0:
+        if perturbation_offset_deg == 0.0 and perturbation_speed_offset == 0.0:
             label = f"No perturbation ({perturbation_probability:.0%})"
         else:
             label = (
-                f"Perturbed {perturbation_offset_deg:+.1f}° "
+                f"Perturbed {perturbation_offset_deg:+.1f}°, "
+                f"{perturbation_speed_offset:+.2f} m/s "
                 f"({perturbation_probability:.0%})"
             )
         label_font = pygame.font.SysFont(None, 22)
@@ -535,6 +538,7 @@ def render_ui(
         throw,
         ui_state.last_perturbation_offset_deg,
         ui_state.last_perturbation_probability,
+        ui_state.last_perturbation_speed_offset,
     )
     render_preset_buttons(surface)
     return draw_panel(
@@ -557,19 +561,16 @@ def render_ui(
 def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_controls=False):
     released_throw = perturb_throw(throw)
     angle_offset = released_throw.angle_deg - throw.angle_deg
+    speed_offset = released_throw.speed - throw.speed
     ui_state.last_perturbation_offset_deg = angle_offset
-    ui_state.last_perturbation_probability = next(
-        probability
-        for configured_offset, probability in zip(
-            DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg,
-            DEFAULT_THROW_PERTURBATIONS.probabilities,
-        )
-        if np.isclose(angle_offset, configured_offset)
+    ui_state.last_perturbation_speed_offset = speed_offset
+    ui_state.last_perturbation_probability = DEFAULT_THROW_PERTURBATIONS.probability_of(
+        angle_offset, speed_offset
     )
-    if released_throw.angle_deg != throw.angle_deg:
+    if released_throw != throw:
         print(
             "*** THROW PERTURBED *** "
-            f"angle offset {angle_offset:+.3f} deg"
+            f"angle offset {angle_offset:+.3f} deg, speed offset {speed_offset:+.3f}"
         )
     next_sheet_states = add_new_stone(sheet_states, released_throw)
     if update_controls:
@@ -677,6 +678,7 @@ def handle_mouse_input(
             ui_state.bot_v_score_team = None
             ui_state.bot_suggestions_stale = True
             ui_state.last_perturbation_offset_deg = None
+            ui_state.last_perturbation_speed_offset = 0.0
             ui_state.last_perturbation_probability = None
         # Define slider bar rectangles for click detection
         angle_rect = pygame.Rect(ax, ay - SLIDER_BAR_OFFSET, aw, SLIDER_BAR_HEIGHT)

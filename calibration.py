@@ -122,7 +122,7 @@ def generate_throw_number_evaluation_data(
     """Build per-throw calibration datasets from demo-style example ends.
 
     For throws 6–9, each dataset contains the settled boards for the nominal
-    throw and every configured angle perturbation. Throw 10 uses the board
+    throw and every configured release perturbation. Throw 10 uses the board
     before the final throw. Starting boards and team selection follow the demo;
     throw searches and perturbed outcomes are batched.
     """
@@ -192,19 +192,22 @@ def generate_throw_number_evaluation_data(
             raise ValueError("selected throwers do not match the demo's next team")
         return selected
 
-    perturbation_offsets = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.angle_offsets_deg)
-    perturbation_weights = np.asarray(bot.DEFAULT_THROW_PERTURBATIONS.probabilities)
+    perturbations = bot.DEFAULT_THROW_PERTURBATIONS
+    perturbation_weights = np.asarray(perturbations.probabilities)
 
     for throw_number in range(start_turn + 1, max_stones):
         selected_throws = choose_throws(current_states, throw_number)
-        num_outcomes = perturbation_offsets.size
+        num_outcomes = perturbation_weights.size
         outcome_states = state.tile_sheet_states(current_states, num_outcomes)
         outcome_throws = bot.Throws(
             angle_deg=np.concatenate([
                 selected_throws.angle_deg + offset
-                for offset in perturbation_offsets
+                for offset in perturbations.angle_offsets_deg
             ]),
-            speed=np.tile(selected_throws.speed, num_outcomes),
+            speed=np.concatenate([
+                selected_throws.speed + offset
+                for offset in perturbations.speed_offsets
+            ]),
             turn=np.tile(selected_throws.turn, num_outcomes),
             y_val=np.tile(selected_throws.y_val, num_outcomes),
             team=np.tile(selected_throws.team, num_outcomes),
