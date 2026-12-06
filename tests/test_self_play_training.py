@@ -53,3 +53,20 @@ def test_generate_training_batch_should_return_expected_rows_and_scores():
     )
     assert data.final_scores.shape == (config.num_states * BOARDS_PER_GAME,)
     assert np.all(np.abs(data.final_scores) <= config.num_stones_per_side)
+
+
+def test_run_self_play_without_initial_dataset_should_train_on_new_rows_only(tmp_path):
+    config = replace(CONFIG, num_iterations=2, training_iterations=1)
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "m_0.npz"
+    seq.write_model(model_path, model, normalizer)
+
+    results = sp.run_self_play(
+        config=config,
+        artifact_dir=tmp_path / "data",
+        initial_model_path=model_path,
+        initial_dataset_path=None,
+    )
+
+    assert results[1]["training_rows"] == ROWS_PER_ITERATION
+    assert results[2]["training_rows"] >= ROWS_PER_ITERATION

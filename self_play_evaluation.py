@@ -543,6 +543,7 @@ def evaluate_checkpoints_against_greedy(
 
 class HeadToHeadSummary(TypedDict):
     run: str
+    opponent: str
     group: str
     num_games: int
     average_score: float
@@ -552,6 +553,7 @@ class HeadToHeadSummary(TypedDict):
     win_rate: float
     tie_rate: float
     loss_rate: float
+    score_counts: dict[int, int]
 
 
 def evaluate_head_to_head(
@@ -614,8 +616,10 @@ def evaluate_head_to_head(
             )
             standard_error = float(np.std(samples, ddof=1) / np.sqrt(samples.size))
             average_score = float(np.mean(scores))
+            score_values, score_frequencies = np.unique(scores, return_counts=True)
             summaries.append({
                 "run": run_name,
+                "opponent": opponent,
                 "group": group,
                 "num_games": int(scores.size),
                 "average_score": average_score,
@@ -625,5 +629,9 @@ def evaluate_head_to_head(
                 "win_rate": float(np.mean(scores > 0)),
                 "tie_rate": float(np.mean(scores == 0)),
                 "loss_rate": float(np.mean(scores < 0)),
+                "score_counts": {
+                    int(value): int(count)
+                    for value, count in zip(score_values, score_frequencies)
+                },
             })
     return summaries

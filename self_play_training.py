@@ -390,13 +390,16 @@ def run_self_play(
     config: SelfPlayConfig,
     artifact_dir: str | Path,
     initial_model_path: str | Path,
-    initial_dataset_path: str | Path,
+    initial_dataset_path: str | Path | None,
     seed: int = 0,
     resume_from: int | None = None,
     weights_dir: str | Path | None = None,
     notebook_parameters: dict | None = None,
 ) -> dict[int, SelfPlayIteration]:
-    """Run self-play, retaining datasets in artifact_dir and weights in weights_dir."""
+    """Run self-play, retaining datasets in artifact_dir and weights in weights_dir.
+
+    A None initial_dataset_path trains the first iteration on new rows only.
+    """
     artifact_dir = Path(artifact_dir)
     artifact_dir.mkdir(parents=True, exist_ok=True)
     weights_dir = (
@@ -470,7 +473,10 @@ def run_self_play(
                 "seed": "run seed + checkpoint index; batch shuffle uses seed + epoch",
             },
             "initial_model": input_label(initial_model_path),
-            "initial_dataset": input_label(initial_dataset_path),
+            "initial_dataset": (
+                input_label(initial_dataset_path)
+                if initial_dataset_path is not None else None
+            ),
             "initial_training_stats": (
                 initial_training_stats_path.relative_to(weights_dir).as_posix()
                 if initial_training_stats_path is not None else None
@@ -508,7 +514,10 @@ def run_self_play(
 
     if resume_from is None:
         model, normalizer = seq.load_model(initial_model_path)
-        previous = seq.load_sequential_dataset(initial_dataset_path)
+        previous = (
+            seq.load_sequential_dataset(initial_dataset_path)
+            if initial_dataset_path is not None else None
+        )
         start = 1
     else:
         checkpoint_path = artifact_dir / f"m_{resume_from}.npz"
@@ -524,7 +533,7 @@ def run_self_play(
         model, normalizer = seq.load_model(checkpoint_path)
         previous = seq.load_sequential_dataset(artifact_dir / f"X_{resume_from}.npz")
         start = resume_from + 1
-    if previous.sheet_states.x.shape[1] != config.max_stones:
+    if previous is not None and previous.sheet_states.x.shape[1] != config.max_stones:
         previous = seq.SequentialDataset(
             _pad_states(previous.sheet_states, config.max_stones),
             previous.final_scores,
@@ -538,7 +547,10 @@ def run_self_play(
         generated = generate_training_batch(
             model, normalizer, config=config, rng=rng
         )
-        combined = retain_and_combine(previous, generated, halflife=config.halflife, rng=rng)
+        combined = (
+            generated if previous is None
+            else retain_and_combine(previous, generated, halflife=config.halflife, rng=rng)
+        )
         model, normalizer, epoch_metrics = train_from_weights(
             model, combined, config=config, seed=seed + i
         )

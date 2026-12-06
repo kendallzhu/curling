@@ -173,7 +173,7 @@ if __name__ == "__main__":
 
     ui_state = UIState()
     v_network, v_normalizer = curling_nn.load_v_weights(
-        "weights/self_play/back_to_beginning_sgreedy_v2/checkpoints/m_50.npz"
+        "weights/self_play/back_to_beginning_sgreedy_v3_noisy/checkpoints/m_40.npz"
     )
 
     next_team_to_play = int(

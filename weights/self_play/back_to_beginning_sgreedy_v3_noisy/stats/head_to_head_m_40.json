@@ -1,0 +1,155 @@
+{
+  "run": "sgreedy_v3_noisy_cp40",
+  "checkpoint": "m_40.npz",
+  "parameters": {
+    "games_per_seat": 200,
+    "start_turn": 0,
+    "opponents": [
+      "safe_greedy",
+      "greedy"
+    ],
+    "seed": 2026,
+    "grid_size": [
+      10,
+      10,
+      4
+    ],
+    "max_stones": 10,
+    "perturbations": {
+      "angle_offsets_deg": [
+        0.0,
+        -0.2,
+        0.2,
+        -0.4,
+        0.4
+      ],
+      "probabilities": [
+        0.4,
+        0.2,
+        0.2,
+        0.1,
+        0.1
+      ]
+    }
+  },
+  "results": [
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "model_team_0",
+      "num_games": 200,
+      "average_score": -1.0,
+      "standard_error": 0.0,
+      "ci95_low": -1.0,
+      "ci95_high": -1.0,
+      "win_rate": 0.0,
+      "tie_rate": 0.0,
+      "loss_rate": 1.0,
+      "score_counts": {
+        "-1": 200
+      }
+    },
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "model_team_1",
+      "num_games": 200,
+      "average_score": 1.52,
+      "standard_error": 0.09795907257369012,
+      "ci95_low": 1.3280002177555674,
+      "ci95_high": 1.7119997822444326,
+      "win_rate": 0.91,
+      "tie_rate": 0.0,
+      "loss_rate": 0.09,
+      "score_counts": {
+        "-2": 5,
+        "-1": 13,
+        "1": 106,
+        "2": 33,
+        "3": 19,
+        "4": 22,
+        "5": 2
+      }
+    },
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "both",
+      "num_games": 400,
+      "average_score": 0.26,
+      "standard_error": 0.04897953628684506,
+      "ci95_low": 0.1640001088777837,
+      "ci95_high": 0.3559998911222163,
+      "win_rate": 0.455,
+      "tie_rate": 0.0,
+      "loss_rate": 0.545,
+      "score_counts": {
+        "-2": 5,
+        "-1": 213,
+        "1": 106,
+        "2": 33,
+        "3": 19,
+        "4": 22,
+        "5": 2
+      }
+    },
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "model_team_0",
+      "num_games": 200,
+      "average_score": -0.98,
+      "standard_error": 0.04424690887196096,
+      "ci95_low": -1.0667239413890435,
+      "ci95_high": -0.8932760586109565,
+      "win_rate": 0.055,
+      "tie_rate": 0.0,
+      "loss_rate": 0.945,
+      "score_counts": {
+        "-3": 8,
+        "-2": 2,
+        "-1": 179,
+        "1": 11
+      }
+    },
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "model_team_1",
+      "num_games": 200,
+      "average_score": 1.855,
+      "standard_error": 0.1148294562388088,
+      "ci95_low": 1.6299342657719347,
+      "ci95_high": 2.0800657342280653,
+      "win_rate": 0.895,
+      "tie_rate": 0.0,
+      "loss_rate": 0.105,
+      "score_counts": {
+        "-2": 2,
+        "-1": 19,
+        "1": 89,
+        "2": 13,
+        "3": 37,
+        "4": 32,
+        "5": 8
+      }
+    },
+    {
+      "run": "sgreedy_v3_noisy_cp40",
+      "group": "both",
+      "num_games": 400,
+      "average_score": 0.4375,
+      "standard_error": 0.05993479497121189,
+      "ci95_low": 0.3200278018564247,
+      "ci95_high": 0.5549721981435753,
+      "win_rate": 0.475,
+      "tie_rate": 0.0,
+      "loss_rate": 0.525,
+      "score_counts": {
+        "-3": 8,
+        "-2": 4,
+        "-1": 198,
+        "1": 100,
+        "2": 13,
+        "3": 37,
+        "4": 32,
+        "5": 8
+      }
+    }
+  ]
+}

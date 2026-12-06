@@ -20,7 +20,7 @@ class NotebookSetup:
     sequential_artifact_dir: Path
     sequential_weights_dir: Path
     initial_model_path: Path
-    initial_dataset_path: Path
+    initial_dataset_path: Path | None
     self_play_artifact_dir: Path
     self_play_weights_dir: Path
     config: self_play.SelfPlayConfig
@@ -56,6 +56,7 @@ _NOTEBOOK_SETTING_NAMES = (
     "batch_size",
     "training_iterations",
     "learning_rate",
+    "model_vs_greedy_game_fraction",
     "resume_from",
     "self_play_run_name",
     "self_play_artifact_dir",
@@ -110,6 +111,7 @@ def _make_notebook_setup(
     batch_size: int,
     training_iterations: int,
     learning_rate: float,
+    model_vs_greedy_game_fraction: float,
     resume_from: int | None,
     self_play_run_name: str,
     self_play_artifact_dir: str | Path | None,
@@ -154,11 +156,8 @@ def _make_notebook_setup(
         if initial_model_path is not None
         else sequential_weights_dir / "checkpoints" / f"m_{2 * N - 1}.npz"
     )
-    initial_dataset_path = Path(
-        initial_dataset_path
-        if initial_dataset_path is not None
-        else sequential_artifact_dir / f"D_{2 * N - 1}.npz"
-    )
+    if initial_dataset_path is not None:
+        initial_dataset_path = Path(initial_dataset_path)
 
     config = self_play.SelfPlayConfig(
         num_states=num_states_per_iteration,
@@ -173,6 +172,7 @@ def _make_notebook_setup(
         training_iterations=training_iterations,
         learning_rate=learning_rate,
         robust_top_fraction=robust_top_fraction,
+        model_vs_greedy_game_fraction=model_vs_greedy_game_fraction,
         perturbations=perturbations,
     )
 
@@ -231,8 +231,9 @@ def _make_notebook_setup(
         "artifacts": {
             "data_root": data_root.name,
             "initial_model": str(initial_model_path.relative_to(repo_root)),
-            "initial_dataset": _path_label(
-                initial_dataset_path, data_root, repo_root
+            "initial_dataset": (
+                _path_label(initial_dataset_path, data_root, repo_root)
+                if initial_dataset_path is not None else None
             ),
             "sequential_artifact_dir": str(
                 sequential_artifact_dir.relative_to(data_root)

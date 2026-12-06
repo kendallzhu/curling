@@ -45,8 +45,8 @@ class CurlingPolicy(Protocol):
 class ThrowPerturbations:
     """Discrete release-angle outcomes used to rank candidate throws."""
 
-    angle_offsets_deg: tuple[float, ...] = (0.0, -0.2, 0.2)
-    probabilities: tuple[float, ...] = (0.5, 0.25, 0.25)
+    angle_offsets_deg: tuple[float, ...] = (0.0, -0.2, 0.2, -0.4, 0.4)
+    probabilities: tuple[float, ...] = (0.4, 0.2, 0.2, 0.1, 0.1)
 
     def __post_init__(self):
         if len(self.angle_offsets_deg) != len(self.probabilities):

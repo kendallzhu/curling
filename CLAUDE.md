@@ -55,7 +55,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 ### Demo and UI
 
-- `demo.py` – Preferred Pygame entry point. It runs the UI, physics, actual-score bot, and value-network suggestions for the second-to-last throw. Its value model is `weights/self_play/round9_2k_v5_start6/checkpoints/m_12.npz`; `constants.value_network_weights_path` is a legacy default used by bot helpers when no model is supplied.
+- `demo.py` – Preferred Pygame entry point. It runs the UI, physics, actual-score bot, and value-network suggestions for the second-to-last throw. Its value model is set in `demo.py`; `constants.value_network_weights_path` is a legacy default used by bot helpers when no model is supplied.
 - `user_interface.py` – Rendering, sliders, throw input, presets, and suggested-throw controls.
 - `presets.py` – Fixed demo boards: `demo_collisions_sheet_states` and `guard_sheet_states`.
 - `curling.py` – Older interactive entry point; use `demo.py` for the current demo.
@@ -77,7 +77,7 @@ Searchers return throws and tiled states in candidate-major/state-minor order. F
 
 ### Robustness
 
-Robustness ranks the top 5% of exact-score candidates using fixed release-angle offsets: 0.0 degrees (50%), -0.1 degrees (25%), and +0.1 degrees (25%).
+Robustness ranks the top 5% of exact-score candidates using the release-angle distribution in `bot.DEFAULT_THROW_PERTURBATIONS`, the single switch for throw noise (currently 0.0 degrees 40%, ±0.2 degrees 20% each, ±0.4 degrees 10% each). Offset 0.0 must stay first.
 
 ### Generated JSON files
 

@@ -39,7 +39,7 @@ def test_greedy_comparison_returns_consistent_metrics_for_real_rollouts(tmp_path
         ),
         "model_turn_8": (
             1,
-            (1.5, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+            (0.5, 0.5, 0.0, 1.0, -1.96, 1.96, 0.5, 0.0, 0.5),
         ),
     }
     metric_names = (
@@ -128,9 +128,11 @@ def test_head_to_head_plays_full_games_from_both_seats(tmp_path):
 
     assert [s["group"] for s in summaries] == ["model_team_0", "model_team_1", "both"]
     assert [s["num_games"] for s in summaries] == [2, 2, 4]
+    assert [s["opponent"] for s in summaries] == ["greedy"] * 3
     for summary in summaries:
         total = summary["win_rate"] + summary["tie_rate"] + summary["loss_rate"]
         assert total == 1.0
+        assert sum(summary["score_counts"].values()) == summary["num_games"]
     assert run() == summaries
 
 
