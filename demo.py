@@ -165,7 +165,7 @@ if __name__ == "__main__":
     def new_nn_start_state():
         seed = start_state_seeds.spawn(1)[0]
         return generate_random_sheet_state_for_turn(
-            turn=5, rng=np.random.default_rng(seed)
+            turn=constants.demo_start_turn, rng=np.random.default_rng(seed)
         )
 
     previous_sheet_states = new_nn_start_state()  # guard_sheet_states()  # empty_board(1)
@@ -204,10 +204,7 @@ if __name__ == "__main__":
                 ui_state,
                 score,
                 previous_sheet_states,
-                preset_states=(
-                    demo_collisions_sheet_states,
-                    new_nn_start_state,
-                ),
+                preset_states=(demo_collisions_sheet_states,),
                 reset_state_factory=new_nn_start_state,
             )
             if (

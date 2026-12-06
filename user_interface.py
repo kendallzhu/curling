@@ -7,6 +7,7 @@ from constants import (
     starting_release_point,
     center_of_target_house,
     ui_sim_index,
+    demo_start_turn,
     SHEET_W_M,
     SHEET_H_M,
     STONE_RADIUS_M,
@@ -245,17 +246,16 @@ def get_preset_button_rects():
     x0 = 20
     y0 = 20
     empty_rect = pygame.Rect(x0, y0, 80, 40)
-    preset1_rect = pygame.Rect(x0 + 90, y0, 40, 40)
-    preset2_rect = pygame.Rect(x0 + 140, y0, 40, 40)
-    return empty_rect, preset1_rect, preset2_rect
+    physics_demo_rect = pygame.Rect(x0 + 90, y0, 125, 40)
+    return empty_rect, physics_demo_rect
 
 
 def get_new_nn_board_button_rect():
-    return pygame.Rect(210, 20, 135, 40)
+    return pygame.Rect(245, 20, 175, 40)
 
 
 def render_preset_buttons(surface):
-    empty_rect, preset1_rect, preset2_rect = get_preset_button_rects()
+    empty_rect, physics_demo_rect = get_preset_button_rects()
     new_nn_board_rect = get_new_nn_board_button_rect()
     font = pygame.font.SysFont(None, 24)
 
@@ -265,27 +265,21 @@ def render_preset_buttons(surface):
         (empty_rect.x + 8, empty_rect.y + 10),
     )
 
-    pygame.draw.rect(surface, (80, 80, 160), preset1_rect, border_radius=6)
+    pygame.draw.rect(surface, (80, 80, 160), physics_demo_rect, border_radius=6)
     surface.blit(
-        font.render("1", True, (255, 255, 255)),
-        (preset1_rect.x + 12, preset1_rect.y + 10),
-    )
-
-    pygame.draw.rect(surface, (80, 80, 160), preset2_rect, border_radius=6)
-    surface.blit(
-        font.render("2", True, (255, 255, 255)),
-        (preset2_rect.x + 12, preset2_rect.y + 10),
+        font.render("physics demo", True, (255, 255, 255)),
+        (physics_demo_rect.x + 8, physics_demo_rect.y + 10),
     )
 
     pygame.draw.rect(
         surface, (55, 115, 145), new_nn_board_rect, border_radius=6
     )
     surface.blit(
-        font.render("New NN board", True, (255, 255, 255)),
+        font.render(f"random turn {demo_start_turn + 1}", True, (255, 255, 255)),
         (new_nn_board_rect.x + 7, new_nn_board_rect.y + 10),
     )
 
-    return empty_rect, preset1_rect, preset2_rect
+    return empty_rect, physics_demo_rect
 
 
 def draw_panel(
@@ -317,12 +311,12 @@ def draw_panel(
         (btn_rect.x + 8, btn_rect.y + 10),
     )
 
-    # Bot Greedy button
+    # Greedy button
     bot_btn_rect = pygame.Rect(125, panel_y + 20, 100, 40)
     btn_color = (160, 120, 80) if bot_throw else (80, 80, 80)
     pygame.draw.rect(surface, btn_color, bot_btn_rect, border_radius=6)
     surface.blit(
-        font.render("Bot Greedy", True, (255, 255, 255)),
+        font.render("Greedy", True, (255, 255, 255)),
         (bot_btn_rect.x + 5, bot_btn_rect.y + 10),
     )
 
@@ -594,7 +588,7 @@ def handle_mouse_input(
     if event.type == pygame.MOUSEBUTTONDOWN:
         # Handle mouse button down events for UI interaction
         mx, my = event.pos
-        empty_rect, preset1_rect, preset2_rect = get_preset_button_rects()
+        empty_rect, physics_demo_rect = get_preset_button_rects()
         new_nn_board_rect = get_new_nn_board_button_rect()
         (
             btn_rect,
@@ -661,13 +655,8 @@ def handle_mouse_input(
         elif empty_rect.collidepoint(mx, my):
             # Clear sheet
             next_sheet_states = empty_board(current_sheet_states.x.shape[0])
-        elif preset1_rect.collidepoint(mx, my) and len(preset_states) > 0:
-            # Load preset 1
+        elif physics_demo_rect.collidepoint(mx, my) and len(preset_states) > 0:
             preset = preset_states[0]
-            next_sheet_states = preset() if callable(preset) else preset
-        elif preset2_rect.collidepoint(mx, my) and len(preset_states) > 1:
-            # Load preset 2
-            preset = preset_states[1]
             next_sheet_states = preset() if callable(preset) else preset
         elif new_nn_board_rect.collidepoint(mx, my) and reset_state_factory is not None:
             next_sheet_states = reset_state_factory()

@@ -24,6 +24,8 @@ NOT_IN_PLAY_X = 0.0
 
 ui_sim_index = 0
 
+# Stones already thrown on the demo's "new NN board"; the next throw is this + 1.
+demo_start_turn = 5
 # Throw parameter bounds (shared by UI sliders and bot search)
 min_release_angle = -4.0
 max_release_angle = 4.0
