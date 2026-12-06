@@ -35,6 +35,7 @@
   "results": [
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "safe_greedy",
       "group": "model_team_0",
       "num_games": 200,
       "average_score": -1.0,
@@ -50,6 +51,7 @@
     },
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "safe_greedy",
       "group": "model_team_1",
       "num_games": 200,
       "average_score": 1.52,
@@ -71,6 +73,7 @@
     },
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "safe_greedy",
       "group": "both",
       "num_games": 400,
       "average_score": 0.26,
@@ -92,6 +95,7 @@
     },
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "greedy",
       "group": "model_team_0",
       "num_games": 200,
       "average_score": -0.98,
@@ -110,6 +114,7 @@
     },
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "greedy",
       "group": "model_team_1",
       "num_games": 200,
       "average_score": 1.855,
@@ -131,6 +136,7 @@
     },
     {
       "run": "sgreedy_v3_noisy_cp40",
+      "opponent": "greedy",
       "group": "both",
       "num_games": 400,
       "average_score": 0.4375,

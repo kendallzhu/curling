@@ -55,6 +55,31 @@ def test_generate_training_batch_should_return_expected_rows_and_scores():
     assert np.all(np.abs(data.final_scores) <= config.num_stones_per_side)
 
 
+def test_generate_training_batch_should_split_games_by_opponent(monkeypatch):
+    config = replace(
+        CONFIG,
+        num_states=10,
+        model_vs_greedy_game_fraction=0.3,
+        model_vs_plain_greedy_game_fraction=0.1,
+    )
+    model, normalizer = _untrained_model()
+    games = {}
+    real_batch = sp.generate_model_vs_greedy_batch
+
+    def spy(*args, opponent, num_games, **kwargs):
+        games[opponent] = num_games
+        return real_batch(*args, opponent=opponent, num_games=num_games, **kwargs)
+
+    monkeypatch.setattr(sp, "generate_model_vs_greedy_batch", spy)
+
+    data = sp.generate_training_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(2)
+    )
+
+    assert games == {"safe_greedy": 3, "greedy": 1}
+    assert data.final_scores.shape == (config.num_states * BOARDS_PER_GAME,)
+
+
 def test_run_self_play_without_initial_dataset_should_train_on_new_rows_only(tmp_path):
     config = replace(CONFIG, num_iterations=2, training_iterations=1)
     model, normalizer = _untrained_model()

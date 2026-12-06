@@ -51,7 +51,8 @@ class SelfPlayConfig:
     robust_top_fraction: float = DEFAULT_ROBUST_TOP_FRACTION
     # Model throws sample from softmax(value / T) over the robust pool; None keeps top-2-within-0.1.
     exploration_temperature: float | None = DEFAULT_EXPLORATION_TEMPERATURE
-    model_vs_greedy_game_fraction: float = 0.1
+    model_vs_greedy_game_fraction: float = 0.1  # games against safe greedy
+    model_vs_plain_greedy_game_fraction: float = 0.0
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 
     def __post_init__(self) -> None:
@@ -59,6 +60,12 @@ class SelfPlayConfig:
             raise ValueError("num_states must be positive")
         if not 0.0 <= self.model_vs_greedy_game_fraction <= 1.0:
             raise ValueError("model_vs_greedy_game_fraction must be between 0 and 1")
+        if not 0.0 <= self.model_vs_plain_greedy_game_fraction <= 1.0:
+            raise ValueError(
+                "model_vs_plain_greedy_game_fraction must be between 0 and 1"
+            )
+        if self.model_vs_greedy_game_fraction + self.model_vs_plain_greedy_game_fraction > 1.0:
+            raise ValueError("greedy game fractions must sum to at most 1")
 
     def retention_probability(self) -> float:
         if self.halflife <= 0:
@@ -248,10 +255,20 @@ def generate_model_vs_greedy_batch(
     config: SelfPlayConfig,
     rng: np.random.Generator,
     num_games: int,
+    opponent: str = "safe_greedy",
 ) -> seq.SequentialDataset:
-    """Generate labeled games with teams balanced across model and greedy play."""
+    """Generate labeled games with teams balanced across model and greedy play.
+
+    `opponent` is "safe_greedy" or "greedy".
+    """
     if num_games <= 0:
         raise ValueError("num_games must be positive")
+    opponent_policies = {
+        "safe_greedy": safe_greedy_throw_policy,
+        "greedy": greedy_throw_policy,
+    }
+    if opponent not in opponent_policies:
+        raise ValueError(f"opponent must be one of {sorted(opponent_policies)}")
 
     model_teams = np.arange(num_games) % 2
     if rng.integers(2):
@@ -259,7 +276,7 @@ def generate_model_vs_greedy_batch(
 
     searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
     model_policy = model_throw_policy(model, normalizer, searcher, config, rng)
-    greedy_policy = safe_greedy_throw_policy(searcher, config, rng)
+    greedy_policy = opponent_policies[opponent](searcher, config, rng)
     batches = []
     for model_team in (0, 1):
         team_games = int(np.count_nonzero(model_teams == model_team))
@@ -291,14 +308,17 @@ def generate_training_batch(
     config: SelfPlayConfig,
     rng: np.random.Generator,
 ) -> seq.SequentialDataset:
-    """Mix self-play with the configured model-vs-greedy share.
+    """Mix self-play with the configured model-vs-greedy shares.
 
-    The number of greedy games is rounded to the nearest whole game.
+    Each greedy share is rounded to the nearest whole game; self-play gets the rest.
     """
-    num_greedy_games = int(
-        config.num_states * config.model_vs_greedy_game_fraction + 0.5
-    )
-    num_self_play_games = config.num_states - num_greedy_games
+    greedy_games = {
+        "safe_greedy": int(config.num_states * config.model_vs_greedy_game_fraction + 0.5),
+        "greedy": int(config.num_states * config.model_vs_plain_greedy_game_fraction + 0.5),
+    }
+    num_self_play_games = config.num_states - sum(greedy_games.values())
+    if num_self_play_games < 0:
+        raise ValueError("greedy game fractions round to more than num_states games")
     batches = []
 
     if num_self_play_games:
@@ -309,16 +329,18 @@ def generate_training_batch(
             )
         )
 
-    if num_greedy_games:
-        batches.append(
-            generate_model_vs_greedy_batch(
-                model,
-                normalizer,
-                config=config,
-                rng=rng,
-                num_games=num_greedy_games,
+    for opponent, num_greedy_games in greedy_games.items():
+        if num_greedy_games:
+            batches.append(
+                generate_model_vs_greedy_batch(
+                    model,
+                    normalizer,
+                    config=config,
+                    rng=rng,
+                    num_games=num_greedy_games,
+                    opponent=opponent,
+                )
             )
-        )
 
     states = state.concat([batch.sheet_states for batch in batches])
     scores = np.concatenate([batch.final_scores for batch in batches])
@@ -436,6 +458,7 @@ def run_self_play(
                 "sampled_start_states_per_iteration": config.num_states,
                 "model_vs_greedy_game_fraction": config.model_vs_greedy_game_fraction,
                 "model_vs_greedy_opponent": "safe_greedy",
+                "model_vs_plain_greedy_game_fraction": config.model_vs_plain_greedy_game_fraction,
                 "model_controlled_turns": list(
                     range(config.start_turn + 1, config.max_stones)
                 ),
