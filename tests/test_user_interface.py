@@ -7,6 +7,17 @@ from presets import guard_sheet_states
 from state import Throw, empty_board
 
 
+def test_screen_clicks_map_to_both_sheet_halves_in_meters():
+    screen = pygame.Surface((1200, 700))
+
+    top_half = user_interface.screen_to_sheet_coordinates(screen, (600, 175))
+    bottom_half = user_interface.screen_to_sheet_coordinates(screen, (600, 525))
+
+    np.testing.assert_allclose(top_half, (11.25, 3.28125))
+    np.testing.assert_allclose(bottom_half, (33.75, 3.28125))
+    assert user_interface.screen_to_sheet_coordinates(screen, (600, 650)) is None
+
+
 def test_score_probability_bars_use_the_winning_team_color():
     red, yellow = user_interface.TEAM_0_COLOR, user_interface.TEAM_1_COLOR
     tied = user_interface.TIED_SCORE_COLOR
@@ -55,7 +66,7 @@ def test_angle_control_changes_release_position():
     )
 
     assert ui_state.angle_val == 2.0
-    assert np.isclose(ui_state.to_next_throw(0).y_val, 2.5 + 9 * np.tan(np.deg2rad(2)))
+    assert np.isclose(ui_state.to_next_throw(0).y_val, 2.5 - 9 * np.tan(np.deg2rad(2)))
 
 
 def test_spin_button_edge_does_not_drag_angle_slider():
@@ -114,7 +125,7 @@ def test_undo_restores_sheet_and_released_throw_parameters(monkeypatch):
     )
 
     assert restored == before_throw
-    assert ui_state.angle_val == released_throw.angle_deg
+    assert ui_state.angle_val == -released_throw.angle_deg
     assert ui_state.speed_val == released_throw.speed
     assert ui_state.turn_val == released_throw.turn
     assert ui_state.undo_history == []
@@ -161,6 +172,7 @@ def test_bot_buttons_select_parameters_without_throwing_by_default():
             proposal.speed,
             proposal.turn,
         )
+        assert ui_state.angle_val == -proposal.angle_deg
         assert states.x.shape[1] == 0
         assert ui_state.undo_history == []
 
@@ -197,6 +209,7 @@ def test_auto_throw_toggle_restores_one_click_bot_throw(monkeypatch):
 
     assert states.num_stones(0)[0] == 1
     assert len(ui_state.undo_history) == 1
+    assert ui_state.angle_val == -proposal.angle_deg
 
 
 def expected_probability(angle_offset, speed_offset=0.0):

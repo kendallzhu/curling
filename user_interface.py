@@ -107,7 +107,7 @@ class UIState:
 
     def to_next_throw(self, team: int) -> Throw:
         return Throw(
-            angle_deg=self.angle_val,
+            angle_deg=-self.angle_val,
             speed=self.speed_val,
             turn=self.turn_val,
             team=team,
@@ -267,6 +267,28 @@ def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) ->
     surface.fill((160, 180, 210))
     draw_half(0.0, 0)
     draw_half(SHEET_W_M / 2, half_h)
+
+
+def screen_to_sheet_coordinates(surface, position):
+    """Map a visible point on either rendered sheet half into sheet meters."""
+    sw, sh = surface.get_size()
+    mx, my = position
+    if my >= sh - PANEL_H:
+        return None
+    half_h = sh // 2
+    scale = min(sw / (SHEET_W_M / 2), half_h / SHEET_H_M)
+    half_width_px = int((SHEET_W_M / 2) * scale)
+    sheet_height_px = int(SHEET_H_M * scale)
+    ox = (sw - half_width_px) // 2
+
+    for x_offset_m, oy in ((0.0, 0), (SHEET_W_M / 2, half_h)):
+        sheet_rect = pygame.Rect(ox, oy, half_width_px, sheet_height_px)
+        if sheet_rect.collidepoint(position):
+            return (
+                x_offset_m + (mx - ox) / scale,
+                (my - oy) / scale,
+            )
+    return None
 
 
 def render_add_stone_preview(
@@ -675,14 +697,14 @@ def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_contro
         )
     next_sheet_states = add_new_stone(sheet_states, released_throw)
     if update_controls:
-        ui_state.angle_val = released_throw.angle_deg
+        ui_state.angle_val = -released_throw.angle_deg
         ui_state.speed_val = released_throw.speed
         ui_state.turn_val = released_throw.turn
     return next_sheet_states
 
 
 def _select_bot_throw(ui_state: UIState, sheet_states, throw: Throw):
-    ui_state.angle_val = throw.angle_deg
+    ui_state.angle_val = -throw.angle_deg
     ui_state.speed_val = throw.speed
     ui_state.turn_val = throw.turn
     ui_state.last_perturbation_offset_deg = None
@@ -764,7 +786,7 @@ def handle_mouse_input(
         elif undo_rect.collidepoint(mx, my):
             if ui_state.undo_history:
                 next_sheet_states, undone_throw = ui_state.undo_history.pop()
-                ui_state.angle_val = undone_throw.angle_deg
+                ui_state.angle_val = -undone_throw.angle_deg
                 ui_state.speed_val = undone_throw.speed
                 ui_state.turn_val = undone_throw.turn
                 ui_state.bot_throw = None

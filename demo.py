@@ -18,19 +18,28 @@ from presets import (
 from state import empty_board, take_sheet_states
 from self_play_policy import DEFAULT_ROBUST_TOP_FRACTION, safe_greedy_throw_policy
 from throw_projection import run_throw_projection
+from possible_throws import (
+    PossibleThrowsWindow,
+    compute_possible_throw_scores,
+    select_best_throw_index_for_point,
+    throw_for_candidate,
+)
 
 STONES_PER_SIDE = 5
 from user_interface import (
     render_sheet,
     render_ui,
     handle_mouse_input,
+    get_new_nn_board_button_rect,
+    get_preset_button_rects,
     PANEL_H,
+    screen_to_sheet_coordinates,
     UIState,
 )
 
 
 def _should_quit(event) -> bool:
-    return event.type == pygame.QUIT or (
+    return event.type in (pygame.QUIT, pygame.WINDOWCLOSE) or (
         event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
     )
 
@@ -75,6 +84,16 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
                 )
             except Exception as exc:  # noqa: BLE001 - report missing forecast
                 print(f"Bot NN score forecast failed: {exc}")
+    try:
+        possible_throw_scores = compute_possible_throw_scores(
+            sheet_states,
+            team,
+            v_network,
+            v_normalizer,
+        )
+    except Exception as exc:  # noqa: BLE001 - keep the demo usable without heatmaps
+        print(f"Possible-throw heatmap calculation failed: {exc}")
+        possible_throw_scores = None
     return (
         bot_throw,
         bot_exact_score,
@@ -84,6 +103,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
         bot_v_weighted_score,
         bot_v_score_probabilities,
         bot_throw_safe,
+        possible_throw_scores,
     )
 
 
@@ -93,6 +113,7 @@ def _compute_bot_suggestions_interruptibly(
     """Run bot search off the UI thread so quit events are still handled."""
     result = {}
     error = {}
+    pending_events = []
 
     def worker():
         try:
@@ -108,8 +129,11 @@ def _compute_bot_suggestions_interruptibly(
         for event in pygame.event.get():
             if _should_quit(event):
                 _quit_demo()
+            pending_events.append(event)
         pygame.event.pump()
         pygame.time.wait(50)
+    for event in pending_events:
+        pygame.event.post(event)
     if error:
         raise error["exc"]
     return result["value"]
@@ -161,6 +185,7 @@ if __name__ == "__main__":
     window_width = 1800 * monitor_size_multiplier
     window_height = window_width / 2 + PANEL_H
     screen = pygame.display.set_mode((window_width, window_height), pygame.RESIZABLE)
+    possible_throws_window = PossibleThrowsWindow()
     start_state_seeds = np.random.SeedSequence()
 
     def new_nn_start_state():
@@ -201,6 +226,101 @@ if __name__ == "__main__":
         for event in pygame.event.get():
             if _should_quit(event):
                 _quit_demo()
+            if event.type == pygame.WINDOWFOCUSLOST:
+                possible_throws_window.cancel_arrow_repeat()
+            if event.type == pygame.KEYUP:
+                possible_throws_window.release_navigation_key(event.key)
+                continue
+            if event.type == pygame.KEYDOWN and event.key in (
+                pygame.K_LEFT,
+                pygame.K_RIGHT,
+                pygame.K_UP,
+                pygame.K_DOWN,
+                pygame.K_SPACE,
+            ):
+                selection = possible_throws_window.handle_navigation_key(
+                    event.key,
+                    (
+                        ui_state.angle_val,
+                        ui_state.speed_val,
+                        ui_state.turn_val,
+                    ),
+                    now=time.monotonic(),
+                )
+                if selection is not None:
+                    (
+                        ui_state.angle_val,
+                        ui_state.speed_val,
+                        ui_state.turn_val,
+                    ) = selection
+                    ui_state.throw_projection = None
+                continue
+            if possible_throws_window.owns_event(event):
+                selection = possible_throws_window.handle_event(
+                    event,
+                    (
+                        ui_state.angle_val,
+                        ui_state.speed_val,
+                        ui_state.turn_val,
+                    ),
+                )
+                if selection is not None:
+                    (
+                        ui_state.angle_val,
+                        ui_state.speed_val,
+                        ui_state.turn_val,
+                    ) = selection
+                    ui_state.throw_projection = None
+                continue
+            if (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and getattr(event, "button", 1) == 1
+                and possible_throws_window.scores is not None
+                and not next_sheet_states.is_any_stone_moving()
+            ):
+                preset_controls = (
+                    *get_preset_button_rects(),
+                    get_new_nn_board_button_rect(),
+                )
+                if not any(rect.collidepoint(event.pos) for rect in preset_controls):
+                    board_point = screen_to_sheet_coordinates(screen, event.pos)
+                    if board_point is not None:
+                        board_for_selection = take_sheet_states(
+                            next_sheet_states,
+                            np.array([constants.ui_sim_index]),
+                        )
+                        try:
+                            selected_index = select_best_throw_index_for_point(
+                                board_for_selection,
+                                possible_throws_window.scores,
+                                board_point,
+                                ui_state.angle_val,
+                                ui_state.speed_val,
+                            )
+                            selected_throw = throw_for_candidate(
+                                possible_throws_window.scores, selected_index
+                            )
+                        except Exception as exc:  # noqa: BLE001 - keep the demo usable
+                            print(f"Board-point throw selection failed: {exc}")
+                        else:
+                            ui_state.angle_val = -selected_throw.angle_deg
+                            ui_state.speed_val = selected_throw.speed
+                            ui_state.turn_val = selected_throw.turn
+                            ui_state.throw_projection = (
+                                possible_throws_window.scores.trajectories
+                                .projection_for(selected_index)
+                            )
+                            projection_source_sheet = copy.deepcopy(
+                                board_for_selection
+                            )
+                            projection_throw_signature = (
+                                selected_throw.angle_deg,
+                                selected_throw.speed,
+                                selected_throw.turn,
+                                selected_throw.y_val,
+                                selected_throw.team,
+                            )
+                            continue
             ui_state, next_sheet_states = handle_mouse_input(
                 event,
                 screen,
@@ -214,7 +334,20 @@ if __name__ == "__main__":
                 next_sheet_states.is_any_stone_moving()
                 and not previous_sheet_states.is_any_stone_moving()
             ):
+                possible_throws_window.set_scores(None)
                 break
+
+        repeated_selection = possible_throws_window.repeat_arrow_if_due(
+            (ui_state.angle_val, ui_state.speed_val, ui_state.turn_val),
+            now=time.monotonic(),
+        )
+        if repeated_selection is not None:
+            (
+                ui_state.angle_val,
+                ui_state.speed_val,
+                ui_state.turn_val,
+            ) = repeated_selection
+            ui_state.throw_projection = None
 
         if next_sheet_states.is_any_stone_moving():
             ui_state.throw_projection = None
@@ -274,6 +407,12 @@ if __name__ == "__main__":
             next_team_to_play = int(
                 next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
             )
+            possible_throws_window.set_scores(None)
+            possible_throws_window.present(
+                angle_deg=ui_state.angle_val,
+                speed=ui_state.speed_val,
+                turn=ui_state.turn_val,
+            )
             pygame.display.flip()
             (
                 bot_throw,
@@ -284,6 +423,7 @@ if __name__ == "__main__":
                 bot_v_weighted_score,
                 bot_v_score_probabilities,
                 bot_throw_safe,
+                possible_throw_scores,
             ) = _compute_bot_suggestions_interruptibly(
                 next_sheet_states,
                 next_team_to_play,
@@ -309,8 +449,14 @@ if __name__ == "__main__":
                 if bot_throw_v is not None and bot_v_score_probabilities is not None
                 else None
             )
+            possible_throws_window.set_scores(possible_throw_scores)
 
         pygame.display.flip()
+        possible_throws_window.present(
+            angle_deg=ui_state.angle_val,
+            speed=ui_state.speed_val,
+            turn=ui_state.turn_val,
+        )
 
         max_frame_time = 0.15
         actual_timesteps, next_sheet_states = run_to_next_collision_or_stop(
