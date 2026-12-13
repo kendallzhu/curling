@@ -52,7 +52,7 @@ class UIState:
     angle_val: float = 0.0
     speed_val: float = 2.13
     y_val: float = 2.5
-    turn_val: int = 0
+    turn_val: int = 1
     dragging_angle: bool = False
     dragging_speed: bool = False
     dragging_y: bool = False
@@ -698,7 +698,7 @@ def handle_mouse_input(
             ui_state.dragging_y = True
         elif turn_rect.collidepoint(mx, my):
             # Toggle turn direction
-            ui_state.turn_val = {1: -1, -1: 0, 0: 1}[ui_state.turn_val]
+            ui_state.turn_val = {1: -1, -1: 1, 0: 1}[ui_state.turn_val]
 
     elif event.type == pygame.MOUSEBUTTONUP:
         # Stop dragging on mouse up

@@ -33,7 +33,7 @@ min_release_speed = 2.0
 max_release_speed = 2.5
 min_release_y = 2.25
 max_release_y = 2.75
-turn_options = (-1, 0, 1)
+turn_options = (-1, 1)
 
 _repo_root = os.path.dirname(os.path.abspath(__file__))
 weights_dir = os.path.join(_repo_root, "weights")

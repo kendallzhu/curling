@@ -421,7 +421,7 @@ def train_model_with_validation(
 
 
 class GridAndRandomThrowSearcher:
-    """Candidate searcher matching the scaling experiments: 768 grid + 432 random."""
+    """Candidate searcher using 512 grid and 432 random throws by default."""
 
     def __init__(
         self, rng: np.random.Generator | None = None, grid_size=(8, 8, 4),

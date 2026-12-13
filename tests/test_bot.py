@@ -11,6 +11,21 @@ from constants import NOT_IN_PLAY_X, center_line_y
 from state import SheetStates, Velocities, add_stones_from_throws
 
 
+def test_throw_searchers_generate_only_curling_throws():
+    states = state.empty_board(2)
+    grid = bot.ThrowsGridSearcher(2, 2, 2, rng=np.random.default_rng(0))
+    random = bot.RandomThrows(np.random.default_rng(0), 128)
+
+    grid_throws = grid.get_throws(team=0)
+    assert grid_throws.turn.size == 2 * 2 * 2 * 2
+    assert set(grid_throws.turn) == {-1, 1}
+    for throws in (
+        random.get_throws(team=0),
+        random.get_throws_for_num_sims(team=0, sheet_states=states)[0],
+    ):
+        assert set(throws.turn) == {-1, 1}
+
+
 def test_robust_throw_selection_should_use_weighted_angle_outcomes():
     states = SheetStates(
         first_team=np.array([0]),

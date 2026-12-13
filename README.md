@@ -17,3 +17,5 @@ In VS Code, select `venv/bin/python` as the Python interpreter and notebook kern
 venv/bin/python demo.py
 venv/bin/python -m pytest -q
 ```
+
+New throws in the demo and bot search use clockwise or counterclockwise spin.

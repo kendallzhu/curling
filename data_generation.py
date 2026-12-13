@@ -154,7 +154,7 @@ def best_throws_for_sheets(
     return policy.make_throws(sheet_states, team)
 
 
-# 8×8×4×3 grid candidates + 36×4×3 random candidates = 1200 candidates per
+# 8×8×4×2 grid candidates + 36×4×3 random candidates = 944 candidates per
 # sheet. Keep this small so tiled physics (candidates × sheets) cannot allocate
 # multi-GB collision-time matrices.
 _GRID_SEARCH_SHEET_BATCH = 32

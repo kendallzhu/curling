@@ -1,8 +1,29 @@
 import numpy as np
+import pygame
 
 import bot
 import user_interface
 from state import Throw, empty_board
+
+
+def test_turn_control_defaults_to_curl_and_toggles_directions():
+    pygame.font.init()
+    screen = pygame.Surface((1200, 600))
+    ui_state = user_interface.UIState()
+    states = empty_board(1)
+    score = (0, 0)
+    turn_rect = user_interface.draw_panel(
+        screen, ui_state.angle_val, ui_state.speed_val, ui_state.y_val,
+        ui_state.turn_val, score,
+    )[-1]
+    event = pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=turn_rect.center)
+
+    assert ui_state.to_next_throw(0).turn == 1
+    for expected in (-1, 1):
+        ui_state, states = user_interface.handle_mouse_input(
+            event, screen, ui_state, score, states
+        )
+        assert ui_state.to_next_throw(0).turn == expected
 
 
 def test_apply_throw_should_retain_perturbation_offset_and_chance(monkeypatch):

@@ -31,11 +31,11 @@ def test_greedy_comparison_returns_consistent_metrics_for_real_rollouts(tmp_path
     expected_metrics = {
         "model_turn_7": (
             0,
-            (-0.5, -2.5, 2.0, 0.0, 2.0, 2.0, 1.0, 0.0, 0.0),
+            (0.0, -2.0, 2.0, 2.0, -1.92, 5.92, 0.5, 0.5, 0.0),
         ),
         "model_turn_9": (
             0,
-            (-2.0, -2.5, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
+            (-1.5, -2.0, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
         ),
         "model_turn_8": (
             1,

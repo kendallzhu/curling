@@ -191,7 +191,7 @@ def test_default_throw_searcher_should_combine_grid_and_random_candidates():
     states = data_generation.random_sheet_states(team1=1, team2=0, num_sims=2)
     searcher = sequential.make_default_throw_searcher(seed=0)
     throws, tiled_states = searcher.get_throws_for_num_sims(team=1, sheet_states=states)
-    assert throws.angle_deg.size == 1200 * states.x.shape[0]
+    assert throws.angle_deg.size == 944 * states.x.shape[0]
     assert tiled_states.x.shape[0] == throws.angle_deg.size
 
 
