@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
+from datetime import timedelta
 import json
 from pathlib import Path
 import shutil
+from time import perf_counter
 from typing import TypedDict
 
 import numpy as np
@@ -421,6 +423,7 @@ def run_self_play(
     """Run self-play, retaining datasets in artifact_dir and weights in weights_dir.
 
     A None initial_dataset_path trains the first iteration on new rows only.
+    Progress and estimated remaining time are printed after each checkpoint.
     """
     artifact_dir = Path(artifact_dir)
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -565,6 +568,7 @@ def run_self_play(
         )
 
     results: dict[int, SelfPlayIteration] = {}
+    started_at = last_checkpoint_at = perf_counter()
     for i in range(start, config.num_iterations + 1):
         rng = np.random.default_rng(seed + i)
         generated = generate_training_batch(
@@ -625,6 +629,17 @@ def run_self_play(
                 "checkpoints": saved_checkpoint_metrics,
             })
         previous = combined
+        checkpoint_at = perf_counter()
+        elapsed = checkpoint_at - started_at
+        remaining = elapsed / (i - start + 1) * (config.num_iterations - i)
+        print(
+            f"Checkpoint {i}/{config.num_iterations} saved | "
+            f"iteration {timedelta(seconds=round(checkpoint_at - last_checkpoint_at))} | "
+            f"elapsed {timedelta(seconds=round(elapsed))} | "
+            f"ETA {timedelta(seconds=round(remaining))}",
+            flush=True,
+        )
+        last_checkpoint_at = checkpoint_at
     return results
 
 

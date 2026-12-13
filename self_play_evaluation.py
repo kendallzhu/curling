@@ -556,6 +556,66 @@ class HeadToHeadSummary(TypedDict):
     score_counts: dict[int, int]
 
 
+def _summarize_scores(
+    run: str, opponent: str, group: str, scores: np.ndarray, samples: np.ndarray
+) -> HeadToHeadSummary:
+    standard_error = float(np.std(samples, ddof=1) / np.sqrt(samples.size))
+    average_score = float(np.mean(scores))
+    score_values, score_frequencies = np.unique(scores, return_counts=True)
+    return {
+        "run": run,
+        "opponent": opponent,
+        "group": group,
+        "num_games": int(scores.size),
+        "average_score": average_score,
+        "standard_error": standard_error,
+        "ci95_low": average_score - 1.96 * standard_error,
+        "ci95_high": average_score + 1.96 * standard_error,
+        "win_rate": float(np.mean(scores > 0)),
+        "tie_rate": float(np.mean(scores == 0)),
+        "loss_rate": float(np.mean(scores < 0)),
+        "score_counts": {
+            int(value): int(count)
+            for value, count in zip(score_values, score_frequencies)
+        },
+    }
+
+
+def evaluate_self_play(
+    *,
+    checkpoint_path: str | Path,
+    num_games: int = 100,
+    start_turn: int = 0,
+    seed: int = 2026,
+    grid_size: tuple[int, int] = (10, 10),
+    max_stones: int = 10,
+) -> list[HeadToHeadSummary]:
+    """Evaluate one model in both seats; the final throw is greedy."""
+    if num_games < 2:
+        raise ValueError("num_games must be at least 2")
+    if not 0 <= start_turn < max_stones:
+        raise ValueError(f"start_turn must be in [0, {max_stones - 1}]")
+    start_states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=start_turn, num_sims=num_games, rng=np.random.default_rng(seed)
+    )
+    model, normalizer = seq.load_model(checkpoint_path)
+    team0_scores, _ = _rollout_policy_group(
+        start_states, model, normalizer,
+        model_turns=frozenset(range(start_turn + 1, max_stones)),
+        model_team=0, grid_size=grid_size, max_stones=max_stones,
+        record_throws=False,
+        search_seed=_evaluation_search_seed(seed, "head_to_head_team_0"),
+    )
+    run = Path(checkpoint_path).stem
+    return [
+        _summarize_scores(run, "self", group, scores, scores)
+        for group, scores in (
+            ("model_team_0", team0_scores),
+            ("model_team_1", -team0_scores),
+        )
+    ]
+
+
 def evaluate_head_to_head(
     *,
     checkpoint_paths: dict[str, str | Path | None],
@@ -618,24 +678,7 @@ def evaluate_head_to_head(
             samples = (
                 (scores_by_team[0] + scores_by_team[1]) / 2 if group == "both" else scores
             )
-            standard_error = float(np.std(samples, ddof=1) / np.sqrt(samples.size))
-            average_score = float(np.mean(scores))
-            score_values, score_frequencies = np.unique(scores, return_counts=True)
-            summaries.append({
-                "run": run_name,
-                "opponent": opponent,
-                "group": group,
-                "num_games": int(scores.size),
-                "average_score": average_score,
-                "standard_error": standard_error,
-                "ci95_low": average_score - 1.96 * standard_error,
-                "ci95_high": average_score + 1.96 * standard_error,
-                "win_rate": float(np.mean(scores > 0)),
-                "tie_rate": float(np.mean(scores == 0)),
-                "loss_rate": float(np.mean(scores < 0)),
-                "score_counts": {
-                    int(value): int(count)
-                    for value, count in zip(score_values, score_frequencies)
-                },
-            })
+            summaries.append(
+                _summarize_scores(run_name, opponent, group, scores, samples)
+            )
     return summaries
