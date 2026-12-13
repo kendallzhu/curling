@@ -218,10 +218,7 @@ if __name__ == "__main__":
 
         if next_sheet_states.is_any_stone_moving():
             ui_state.throw_projection = None
-        elif (
-            ui_state.dragging_angle
-            or ui_state.dragging_speed
-        ):
+        elif ui_state.dragging_angle or ui_state.dragging_speed:
             ui_state.throw_projection = None
         else:
             next_team_to_play = int(
