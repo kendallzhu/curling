@@ -88,7 +88,7 @@ def _make_notebook_setup(
     repo_root: str | Path,
     N: int,
     seed: int,
-    grid_size: tuple[int, int, int],
+    grid_size: tuple[int, int],
     robust_top_fraction: float,
     perturbations: ThrowPerturbations,
     rows_per_model: int,

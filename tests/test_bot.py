@@ -7,23 +7,50 @@ import data_generation
 import dataset
 import physics
 import state
-from constants import NOT_IN_PLAY_X, center_line_y
+from constants import NOT_IN_PLAY_X
 from state import SheetStates, Velocities, add_stones_from_throws
 
 
 def test_throw_searchers_generate_only_curling_throws():
     states = state.empty_board(2)
-    grid = bot.ThrowsGridSearcher(2, 2, 2, rng=np.random.default_rng(0))
+    grid = bot.ThrowsGridSearcher(2, 2, rng=np.random.default_rng(0))
     random = bot.RandomThrows(np.random.default_rng(0), 128)
 
     grid_throws = grid.get_throws(team=0)
-    assert grid_throws.turn.size == 2 * 2 * 2 * 2
+    assert grid_throws.turn.size == 2 * 2 * 2
     assert set(grid_throws.turn) == {-1, 1}
+    tiled_throws, _ = grid.get_throws_for_num_sims(team=0, sheet_states=states)
+    np.testing.assert_array_equal(
+        tiled_throws.angle_deg.reshape(-1, 2)[:, 0],
+        tiled_throws.angle_deg.reshape(-1, 2)[:, 1],
+    )
     for throws in (
         random.get_throws(team=0),
         random.get_throws_for_num_sims(team=0, sheet_states=states)[0],
     ):
         assert set(throws.turn) == {-1, 1}
+
+
+def test_release_y_tracks_angle_for_scalar_and_batched_throws():
+    angles = np.array([-4.0, 0.0, 4.0])
+    expected = 2.5 + 9.0 * np.tan(np.deg2rad(angles))
+    throws = state.Throws(
+        angle_deg=angles, speed=np.full(3, 2.2),
+        turn=np.ones(3, dtype=int), team=np.zeros(3, dtype=int),
+    )
+
+    np.testing.assert_allclose(throws.y_val, expected)
+    np.testing.assert_allclose(
+        [throws.get_throw(i).y_val for i in range(3)], expected
+    )
+    np.testing.assert_allclose(
+        state.add_stones_from_throws(state.empty_board(3), throws).y[:, 0], expected
+    )
+    np.testing.assert_allclose(
+        state.add_new_stones(state.empty_board(3), [throws.get_throw(i) for i in range(3)]).y[:, 0],
+        expected,
+    )
+    assert state.add_new_stone(state.empty_board(1), throws.get_throw(0)).y[0, 0] == expected[0]
 
 
 def test_robust_throw_selection_should_use_weighted_angle_outcomes():
@@ -38,7 +65,6 @@ def test_robust_throw_selection_should_use_weighted_angle_outcomes():
         angle_deg=np.arange(40, dtype=float),
         speed=np.ones(40),
         turn=np.zeros(40, dtype=int),
-        y_val=np.zeros(40),
         team=np.zeros(40, dtype=int),
     )
     exact_scores = np.zeros(40)
@@ -48,6 +74,9 @@ def test_robust_throw_selection_should_use_weighted_angle_outcomes():
     evaluated_throws = []
 
     def score_throws(_states, throws):
+        np.testing.assert_allclose(
+            throws.y_val, 2.5 + 9.0 * np.tan(np.deg2rad(throws.angle_deg))
+        )
         scores = np.where(np.abs(throws.angle_deg - 38.0) < 0.2, 10.0, 0.0)
         evaluated_throws.extend(
             {"angle": float(angle), "score": float(score)}
@@ -69,7 +98,6 @@ def test_robust_throw_selection_should_use_weighted_angle_outcomes():
             "angle": float(selected.angle_deg[0]),
             "speed": float(selected.speed[0]),
             "turn": int(selected.turn[0]),
-            "y": float(selected.y_val[0]),
         },
     }
     assert observed == snapshot(
@@ -84,7 +112,6 @@ def test_robust_throw_selection_should_use_weighted_angle_outcomes():
                 "angle": 38.0,
                 "speed": 1.0,
                 "turn": 0,
-                "y": 0.0,
             },
         }
     )
@@ -96,7 +123,6 @@ def _select_between_two_equal_candidates(seed, **kwargs):
         angle_deg=np.array([1.0, 2.0]),
         speed=np.ones(2),
         turn=np.zeros(2, dtype=int),
-        y_val=np.zeros(2),
         team=np.zeros(2, dtype=int),
     )
     selected = bot.select_robust_throws(
@@ -130,7 +156,6 @@ def test_candidate_tolerance_should_exclude_worse_candidates():
         angle_deg=np.array([1.0, 2.0]),
         speed=np.ones(2),
         turn=np.zeros(2, dtype=int),
-        y_val=np.zeros(2),
         team=np.zeros(2, dtype=int),
     )
     selected = bot.select_robust_throws(
@@ -159,7 +184,6 @@ def test_temperature_selection_should_not_pick_clearly_worse_candidates():
         angle_deg=np.array([1.0, 2.0]),
         speed=np.ones(2),
         turn=np.zeros(2, dtype=int),
-        y_val=np.zeros(2),
         team=np.zeros(2, dtype=int),
     )
     picks = {
@@ -191,7 +215,7 @@ def test_physics_should_ignore_not_in_play_placeholder_stones():
         board,
         bot.Throws(
             angle_deg=np.array([0.0]), speed=np.array([2.2]),
-            turn=np.array([0]), y_val=np.array([center_line_y]),
+            turn=np.array([0]),
             team=np.array([0]),
         ),
     )
@@ -208,7 +232,7 @@ def test_value_argmax_should_return_throw_and_scores():
     normalizer = dataset.Normalizer(
         feature_means=np.zeros(13), feature_stdevs=np.ones(13)
     )
-    searcher = bot.ThrowsGridSearcher(2, 2, 1)
+    searcher = bot.ThrowsGridSearcher(2, 2)
 
     sheet = data_generation.random_sheet_states(team1=1, team2=0, num_sims=1)
     throw, exact_score, weighted_score = bot.get_throw_v_argmax(
@@ -236,7 +260,6 @@ def test_robust_throw_selection_should_score_speed_perturbed_outcomes():
         angle_deg=np.zeros(2),
         speed=np.array([2.0, 2.2]),
         turn=np.zeros(2, dtype=int),
-        y_val=np.zeros(2),
         team=np.zeros(2, dtype=int),
     )
     # Speed 2.2 is the best exact throw but loses its score when sped up.
@@ -286,7 +309,7 @@ def test_score_distribution_should_average_release_perturbations(monkeypatch):
         feature_means=np.zeros(13), feature_stdevs=np.ones(13)
     )
     throw = state.Throw(
-        angle_deg=1.0, speed=2.0, turn=0, y_val=2.0, team=0
+        angle_deg=1.0, speed=2.0, turn=0, team=0
     )
 
     actual = bot.predict_score_distribution_after_throw(
@@ -319,7 +342,7 @@ def test_value_argmax_should_load_sequential_checkpoints(tmp_path):
     neural_network, normalizer = curling_nn.load_v_weights(checkpoint)
 
     assert isinstance(neural_network, curling_nn.ValueNetwork)
-    searcher = bot.ThrowsGridSearcher(2, 2, 1)
+    searcher = bot.ThrowsGridSearcher(2, 2)
 
     for turn in (6, 7, 8):
         sheet = data_generation.generate_random_sheet_state_for_turn(
@@ -342,7 +365,6 @@ def test_throws_should_return_the_indexed_throw():
         angle_deg=np.array([1.5, -2.0]),
         speed=np.array([2.1, 2.3]),
         turn=np.array([0, 1]),
-        y_val=np.array([2.4, 2.6]),
         team=np.array([0, 1]),
     )
     t0 = throws.get_throw(0)
@@ -350,12 +372,12 @@ def test_throws_should_return_the_indexed_throw():
     assert t0.angle_deg == 1.5
     assert t0.speed == 2.1
     assert t0.turn == 0
-    assert t0.y_val == 2.4
+    assert t0.y_val == throws.y_val[0]
     assert t0.team == 0
 
     t1 = throws.get_throw(1)
     assert t1.angle_deg == -2.0
     assert t1.speed == 2.3
     assert t1.turn == 1
-    assert t1.y_val == 2.6
+    assert t1.y_val == throws.y_val[1]
     assert t1.team == 1

@@ -79,7 +79,7 @@ def _evaluate_policy_group(
     *,
     model_turns: frozenset[int],
     model_team: int,
-    grid_size: tuple[int, int, int],
+    grid_size: tuple[int, int],
     max_stones: int,
     search_seed: int = 0,
 ) -> np.ndarray:
@@ -105,7 +105,7 @@ def _rollout_policy_group(
     *,
     model_turns: frozenset[int],
     model_team: int,
-    grid_size: tuple[int, int, int],
+    grid_size: tuple[int, int],
     max_stones: int,
     record_throws: bool,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
@@ -167,7 +167,7 @@ def evaluate_checkpoints_against_greedy_with_games(
     checkpoint_paths: dict[str, str | Path],
     num_states: int = 200,
     seed: int = 2026,
-    grid_size: tuple[int, int, int] = (10, 10, 4),
+    grid_size: tuple[int, int] = (10, 10),
     max_stones: int = 10,
     states: state.SheetStates | None = None,
     parity_states: state.SheetStates | None = None,
@@ -403,10 +403,10 @@ def load_evaluation_games(path: str | Path) -> list[dict[str, object]]:
                 for policy_key in ("model_throws", "greedy_throws")
             }
 
-            def load_throws(policy_key: str, game_index: int) -> list[state.Throw]:
+            def load_throws(policy_key: str, game_index: int) -> list[state.RecordedThrow]:
                 fields = throw_fields[policy_key]
                 return [
-                    state.Throw(
+                    state.RecordedThrow(
                         angle_deg=float(fields["angle_deg"][game_index, throw_index]),
                         speed=float(fields["speed"][game_index, throw_index]),
                         turn=int(fields["turn"][game_index, throw_index]),
@@ -449,7 +449,7 @@ def evaluate_checkpoints_against_greedy(
     checkpoint_paths: dict[str, str | Path],
     num_states: int = 200,
     seed: int = 2026,
-    grid_size: tuple[int, int, int] = (10, 10, 4),
+    grid_size: tuple[int, int] = (10, 10),
     max_stones: int = 10,
     states: state.SheetStates | None = None,
 ) -> list[dict[str, float | int | str]]:
@@ -562,7 +562,7 @@ def evaluate_head_to_head(
     num_games: int = 100,
     start_turn: int = 0,
     seed: int = 2026,
-    grid_size: tuple[int, int, int] = (10, 10, 4),
+    grid_size: tuple[int, int] = (10, 10),
     max_stones: int = 10,
     opponent: str = "greedy",
 ) -> list[HeadToHeadSummary]:

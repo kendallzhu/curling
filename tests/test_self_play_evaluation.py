@@ -3,6 +3,38 @@ import numpy as np
 import self_play_evaluation
 import self_play_training
 import sequential_training as seq
+import state
+
+
+def test_load_evaluation_games_preserves_recorded_release_y(tmp_path):
+    throw = state.Throw(angle_deg=2.0, speed=2.2, turn=1, team=0)
+    record: self_play_evaluation.EvaluationRecord = {
+        "run": "old",
+        "group": "test",
+        "model_team": 0,
+        "model_turns": (1,),
+        "games": [{
+            "initial_state": state.empty_board(1),
+            "model_throws": [throw],
+            "greedy_throws": [throw],
+            "model_score": 0.0,
+            "greedy_score": 0.0,
+        }],
+    }
+    path = tmp_path / "games.npz"
+    self_play_evaluation.save_evaluation_games(path, [record], parameters={})
+    with np.load(path, allow_pickle=False) as archive:
+        arrays = {key: archive[key] for key in archive.files}
+    arrays["record_0_model_throws_y_val"] = np.array([[2.1]])
+    np.savez_compressed(path, **arrays)
+
+    records = self_play_evaluation.load_evaluation_games(path)
+    games = records[0]["games"]
+    assert isinstance(games, list)
+    replay_throw = games[0]["model_throws"][0]
+    assert isinstance(replay_throw, state.RecordedThrow)
+    replayed = state.add_new_stone(state.empty_board(1), replay_throw)
+    assert replayed.y[0, 0] == 2.1
 
 
 def test_greedy_comparison_returns_consistent_metrics_for_real_rollouts(tmp_path):
@@ -24,22 +56,22 @@ def test_greedy_comparison_returns_consistent_metrics_for_real_rollouts(tmp_path
         checkpoint_paths={"candidate": checkpoint_path},
         num_states=4,
         seed=12,
-        grid_size=(2, 2, 2),
+        grid_size=(2, 2),
         states=states,
     )
 
     expected_metrics = {
         "model_turn_7": (
             0,
-            (0.0, -2.0, 2.0, 2.0, -1.92, 5.92, 0.5, 0.5, 0.0),
+            (-1.0, -1.5, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
         ),
         "model_turn_9": (
             0,
-            (-1.5, -2.0, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
+            (-2.0, -1.5, -0.5, 0.5, -1.48, 0.48, 0.0, 0.5, 0.5),
         ),
         "model_turn_8": (
             1,
-            (-0.5, 0.0, -0.5, 0.5, -1.48, 0.48, 0.0, 0.5, 0.5),
+            (1.5, 1.0, 0.5, 0.5, -0.48, 1.48, 0.5, 0.5, 0.0),
         ),
     }
     metric_names = (
@@ -121,7 +153,7 @@ def test_head_to_head_plays_full_games_from_both_seats(tmp_path):
             num_games=2,
             start_turn=0,
             seed=3,
-            grid_size=(2, 2, 2),
+            grid_size=(2, 2),
         )
 
     summaries = run()
@@ -150,7 +182,7 @@ def test_head_to_head_can_play_against_safe_greedy(tmp_path):
         num_games=2,
         start_turn=0,
         seed=3,
-        grid_size=(2, 2, 2),
+        grid_size=(2, 2),
         opponent="safe_greedy",
     )
 
@@ -163,7 +195,7 @@ def test_head_to_head_baseline_plays_opponent_against_itself():
         num_games=2,
         start_turn=0,
         seed=3,
-        grid_size=(2, 2, 2),
+        grid_size=(2, 2),
     )
 
     assert [s["group"] for s in summaries] == ["model_team_0", "model_team_1", "both"]

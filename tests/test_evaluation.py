@@ -40,7 +40,7 @@ def test_second_to_last_policy_comparison_should_include_both_policies(tmp_path)
     comparison = evaluation.compare_second_to_last_policies(
         states,
         second_to_last_team=0,
-        throw_searcher=bot.ThrowsGridSearcher(2, 2, 2),
+        throw_searcher=bot.ThrowsGridSearcher(2, 2),
         value_network=value_network,
         value_normalizer=normalizer,
     )

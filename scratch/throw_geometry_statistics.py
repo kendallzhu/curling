@@ -9,10 +9,8 @@ import numpy as np
 from constants import (
     max_release_angle,
     max_release_speed,
-    max_release_y,
     min_release_angle,
     min_release_speed,
-    min_release_y,
 )
 from state import Throws
 
@@ -42,11 +40,10 @@ def _normalized_coordinates(throws: Throws) -> np.ndarray:
         [
             [min_release_angle, max_release_angle],
             [min_release_speed, max_release_speed],
-            [min_release_y, max_release_y],
         ],
         dtype=float,
     )
-    values = np.column_stack((throws.angle_deg, throws.speed, throws.y_val)).astype(float)
+    values = np.column_stack((throws.angle_deg, throws.speed)).astype(float)
     if not np.all((values >= ranges[:, 0]) & (values <= ranges[:, 1])):
         raise ValueError("throw coordinates must lie within the release search bounds")
     return (values - ranges[:, 0]) / (ranges[:, 1] - ranges[:, 0])
@@ -61,7 +58,7 @@ def compute_throw_geometry_statistics(
     ``throws`` and ``scores`` describe one sheet state.  For every sampled
     throw with score ``max(scores)``, the nearest throw with score
     ``max(scores) - 1`` and the same ``turn`` is selected.  Distances use
-    normalized angle, speed, and y coordinates and Euclidean distance.
+    normalized angle and speed coordinates and Euclidean distance.
 
     Each top-score distance is ranked against nearest same-spin lower-score
     distances for all sampled throws. A lower-score throw does not match to

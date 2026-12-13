@@ -129,7 +129,6 @@ class CachedPhysics:
                 angle_deg=np.zeros(len(sheet_states.x)),
                 speed=np.zeros(len(sheet_states.x)),
                 turn=np.zeros(len(sheet_states.x), dtype=int),
-                y_val=np.zeros(len(sheet_states.x)),
                 team=np.zeros(len(sheet_states.x), dtype=int),
             )
         else:
@@ -190,7 +189,7 @@ def show_state_generator_versions() -> None:
 
 def make_experiment_setup(
     state_generator_version: str, *, seed: int = 0,
-    grid_size: tuple[int, int, int] = (10, 10, 4),
+    grid_size: tuple[int, int] = (10, 10),
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
     random_throw_count: int = 36 * 4 * 3,
     robust_top_fraction: float = 0.05,
@@ -421,10 +420,10 @@ def train_model_with_validation(
 
 
 class GridAndRandomThrowSearcher:
-    """Candidate searcher using 512 grid and 432 random throws by default."""
+    """Candidate searcher using 128 grid and 432 random throws by default."""
 
     def __init__(
-        self, rng: np.random.Generator | None = None, grid_size=(8, 8, 4),
+        self, rng: np.random.Generator | None = None, grid_size=(8, 8),
         random_count=36 * 4 * 3, *, seed: int | None = None,
     ):
         if rng is not None and seed is not None:
@@ -451,7 +450,7 @@ class GridAndRandomThrowSearcher:
 
 
 def make_default_throw_searcher(
-    seed: int = 0, *, grid_size: tuple[int, int, int] = (8, 8, 4),
+    seed: int = 0, *, grid_size: tuple[int, int] = (8, 8),
     random_throw_count: int = 36 * 4 * 3,
 ) -> GridAndRandomThrowSearcher:
     return GridAndRandomThrowSearcher(
@@ -704,7 +703,7 @@ def _choose_throw(sheet_states, team, searcher, scorer, perturbations, top_fract
     throws, tiled = searcher.get_throws_for_num_sims(team=team, sheet_states=sheet_states)
     n = sheet_states.x.shape[0]
     if n == 0:
-        return state.Throws(*(np.array([]) for _ in range(5)))
+        return state.Throws(*(np.array([]) for _ in range(4)))
 
     def score_throws(states, candidate_throws):
         return np.asarray(scorer(_candidate_results(states, candidate_throws, states), team))
@@ -1136,7 +1135,6 @@ def train_sequential_models(
                 "throw_search": {
                     "grid_size": [
                         searcher.num_angles, searcher.num_speeds,
-                        searcher.num_y_vals,
                     ],
                     "random_throw_count": experiment.random_throw_count,
                     "robust_top_fraction": experiment.robust_top_fraction,
@@ -1157,7 +1155,7 @@ def train_sequential_models(
                 "seed": "model index; batch shuffle uses model index + iteration",
             },
             "grid_size": [
-                searcher.num_angles, searcher.num_speeds, searcher.num_y_vals
+                searcher.num_angles, searcher.num_speeds
             ],
             "random_throw_count": experiment.random_throw_count,
             "robust_top_fraction": experiment.robust_top_fraction,

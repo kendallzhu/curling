@@ -22,8 +22,6 @@ from constants import (
     max_release_angle,
     min_release_speed,
     max_release_speed,
-    min_release_y,
-    max_release_y,
     turn_options,
     value_network_weights_path,
 )
@@ -103,7 +101,6 @@ def perturb_throws(
         + np.asarray(perturbations.angle_offsets_deg)[outcomes],
         speed=np.asarray(throws.speed) + np.asarray(perturbations.speed_offsets)[outcomes],
         turn=throws.turn,
-        y_val=throws.y_val,
         team=throws.team,
     )
 
@@ -118,7 +115,6 @@ def perturb_throw(
         angle_deg=throw.angle_deg + perturbations.angle_offsets_deg[outcome],
         speed=throw.speed + perturbations.speed_offsets[outcome],
         turn=throw.turn,
-        y_val=throw.y_val,
         team=throw.team,
     )
 
@@ -153,7 +149,7 @@ def _select_robust_throws_and_scores(
         rng = np.random.default_rng()
     num_sims = sheet_states.x.shape[0]
     if num_sims == 0:
-        return Throws(*(np.array([]) for _ in range(5))), np.array([]), np.array([])
+        return Throws(*(np.array([]) for _ in range(4))), np.array([]), np.array([])
     if candidate_throws.angle_deg.size % num_sims:
         raise ValueError("candidate throws must contain the same count for every state")
     if not 0 < top_fraction_to_perturb <= 1:
@@ -180,7 +176,6 @@ def _select_robust_throws_and_scores(
         speed=candidate_throws.speed[repeated_indices]
         + np.tile(perturbed_speeds, candidate_indices.size),
         turn=candidate_throws.turn[repeated_indices],
-        y_val=candidate_throws.y_val[repeated_indices],
         team=candidate_throws.team[repeated_indices],
     )
     noisy_states = take_sheet_states(
@@ -211,7 +206,6 @@ def _select_robust_throws_and_scores(
             angle_deg=candidate_throws.angle_deg[chosen],
             speed=candidate_throws.speed[chosen],
             turn=candidate_throws.turn[chosen],
-            y_val=candidate_throws.y_val[chosen],
             team=candidate_throws.team[chosen],
         ),
         scores.ravel()[chosen],
@@ -263,7 +257,6 @@ def _tile_throws_and_states(
         angle_deg=np.repeat(throws.angle_deg, num_sims),
         speed=np.repeat(throws.speed, num_sims),
         turn=np.repeat(throws.turn, num_sims),
-        y_val=np.repeat(throws.y_val, num_sims),
         team=np.repeat(throws.team, num_sims),
     )
     tiled_sheet_states = tile_sheet_states(sheet_states, n_throws)
@@ -275,12 +268,10 @@ class ThrowsGridSearcher(ThrowSearcher):
         self,
         num_angles: int,
         num_speeds: int,
-        num_y_vals: int,
         rng: np.random.Generator | None = None,
     ):
         self.num_angles = num_angles
         self.num_speeds = num_speeds
-        self.num_y_vals = num_y_vals
         self.rng = rng if rng is not None else np.random.default_rng()
 
     def _shifted_linspace(self, low: float, high: float, num: int) -> np.ndarray:
@@ -292,17 +283,14 @@ class ThrowsGridSearcher(ThrowSearcher):
     def get_throws(self, team: int):
         angle_options = self._shifted_linspace(min_release_angle, max_release_angle, self.num_angles)
         speed_options = self._shifted_linspace(min_release_speed, max_release_speed, self.num_speeds)
-        y_options = self._shifted_linspace(min_release_y, max_release_y, self.num_y_vals)
-
-        angles, speeds, turns, ys = np.meshgrid(
-            angle_options, speed_options, turn_options, y_options, indexing='ij'
+        angles, speeds, turns = np.meshgrid(
+            angle_options, speed_options, turn_options, indexing='ij'
         )
 
         return Throws(
             angle_deg=angles.flatten(),
             speed=speeds.flatten(),
             turn=turns.flatten(),
-            y_val=ys.flatten(),
             team=np.ones(angles.size, dtype=int) * team
         )
 
@@ -326,9 +314,6 @@ class RandomThrows(ThrowSearcher):
             turn=self.rng.choice(
                 turn_options, size=self.n_throws_to_generate, replace=True
             ),
-            y_val=self.rng.uniform(
-                min_release_y, max_release_y, size=self.n_throws_to_generate
-            ),
             team=np.ones(self.n_throws_to_generate, dtype=int) * team,
         )
 
@@ -343,7 +328,6 @@ class RandomThrows(ThrowSearcher):
                 min_release_speed, max_release_speed, size=total_throws
             ),
             turn=self.rng.choice(turn_options, size=total_throws, replace=True),
-            y_val=self.rng.uniform(min_release_y, max_release_y, size=total_throws),
             team=np.ones(total_throws, dtype=int) * team,
         )
         tiled_sheet_states = tile_sheet_states(sheet_states, self.n_throws_to_generate)
@@ -461,7 +445,7 @@ def get_throw_v_argmax(
     The floats are (exact_score, weighted_score) for the throwing team.
     """
     if throw_searcher is None:
-        throw_searcher = ThrowsGridSearcher(num_angles=20, num_speeds=20, num_y_vals=6)
+        throw_searcher = ThrowsGridSearcher(num_angles=20, num_speeds=20)
     if neural_network is None or normalizer is None:
         neural_network, normalizer = curling_nn.load_v_weights(
             value_network_weights_path
@@ -507,7 +491,6 @@ def predict_score_distribution_after_throw(
         angle_deg=np.repeat(throw.angle_deg + angle_offsets, num_sims),
         speed=np.repeat(throw.speed + speed_offsets, num_sims),
         turn=np.full(num_outcomes * num_sims, throw.turn),
-        y_val=np.full(num_outcomes * num_sims, throw.y_val),
         team=np.full(num_outcomes * num_sims, throw.team),
     )
     final_states = cached_physics.run_until_stopping(
@@ -531,12 +514,11 @@ def predict_score_distribution_after_throw(
 
 
 def get_throw_grid_search(state: SheetStates, team: int) -> tuple[Throw, float, float]:
-    throw_searcher = ThrowsGridSearcher(num_angles=20, num_speeds=20, num_y_vals=6)
+    throw_searcher = ThrowsGridSearcher(num_angles=20, num_speeds=20)
     policy = ArgmaxThrowPolicy.max_single_turn_score(throw_searcher=throw_searcher)
     num_combos = (
         throw_searcher.num_angles
         * throw_searcher.num_speeds
-        * throw_searcher.num_y_vals
         * len(turn_options)
     )
     print(f"Grid search: evaluating {num_combos} throws")

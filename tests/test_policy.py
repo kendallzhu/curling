@@ -16,7 +16,7 @@ def test_value_policy_should_score_from_throwing_team_perspective(monkeypatch):
     policy = bot.ArgmaxThrowPolicy.from_value_network(
         neural_network=network,
         normalizer=normalizer,
-        throw_searcher=bot.ThrowsGridSearcher(1, 1, 1),
+        throw_searcher=bot.ThrowsGridSearcher(1, 1),
     )
     monkeypatch.setattr(
         bot.cached_physics,
@@ -34,7 +34,6 @@ def test_value_policy_should_score_from_throwing_team_perspective(monkeypatch):
         angle_deg=np.zeros(2),
         speed=np.full(2, 2.0),
         turn=np.zeros(2, dtype=int),
-        y_val=np.full(2, 2.5),
         team=np.array([0, 1]),
     )
 
@@ -50,7 +49,6 @@ def test_robust_throw_selection_should_prefer_consistency_over_fragile_peak():
         angle_deg=np.array([0.0, 5.0]),
         speed=np.array([2.0, 2.0]),
         turn=np.array([0, 0]),
-        y_val=np.array([2.5, 2.5]),
         team=np.array([0, 0]),
     )
     # Candidate 0 (angle 0): exact=10, offsets=(-0.1 -> -50, +0.1 -> -50) -> weighted = 0.5*10 + 0.25*(-50) + 0.25*(-50) = -20

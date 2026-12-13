@@ -8,7 +8,7 @@ from scratch import sequential_training as sequential
 def _throws(n, speed=2.0):
     return sequential.state.Throws(
         angle_deg=np.zeros(n), speed=np.full(n, speed),
-        turn=np.ones(n, dtype=int), y_val=np.full(n, 2.5),
+        turn=np.ones(n, dtype=int),
         team=np.ones(n, dtype=int),
     )
 
@@ -191,7 +191,7 @@ def test_default_throw_searcher_should_combine_grid_and_random_candidates():
     states = data_generation.random_sheet_states(team1=1, team2=0, num_sims=2)
     searcher = sequential.make_default_throw_searcher(seed=0)
     throws, tiled_states = searcher.get_throws_for_num_sims(team=1, sheet_states=states)
-    assert throws.angle_deg.size == 944 * states.x.shape[0]
+    assert throws.angle_deg.size == 560 * states.x.shape[0]
     assert tiled_states.x.shape[0] == throws.angle_deg.size
 
 

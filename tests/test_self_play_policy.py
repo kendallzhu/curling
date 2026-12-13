@@ -10,12 +10,12 @@ from self_play_policy import greedy_throw_policy, safe_greedy_throw_policy
 def _policies(max_stones: int):
     # Same grid seed gives both policies the same candidates; no robust pool keeps both deterministic argmax.
     plain = greedy_throw_policy(
-        ThrowsGridSearcher(5, 5, 3, rng=np.random.default_rng(0)),
+        ThrowsGridSearcher(5, 5, rng=np.random.default_rng(0)),
         perturbations=DEFAULT_THROW_PERTURBATIONS,
         robust_top_fraction=None,
     )
     safe = safe_greedy_throw_policy(
-        ThrowsGridSearcher(5, 5, 3, rng=np.random.default_rng(0)),
+        ThrowsGridSearcher(5, 5, rng=np.random.default_rng(0)),
         max_stones=max_stones,
         perturbations=DEFAULT_THROW_PERTURBATIONS,
         robust_top_fraction=None,

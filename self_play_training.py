@@ -42,7 +42,7 @@ class SelfPlayConfig:
     num_stones_per_side: int
     num_states: int = 500
     num_iterations: int = 30
-    grid_size: tuple[int, int, int] = (10, 10, 4)
+    grid_size: tuple[int, int] = (10, 10)
     halflife: float = 5.0
     hidden_layer_size: int = 20
     batch_size: int = 100

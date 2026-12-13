@@ -23,7 +23,6 @@ class FakeSearcher:
             angle_deg=angles,
             speed=np.ones(3 * num_sims),
             turn=np.zeros(3 * num_sims, dtype=int),
-            y_val=np.repeat([10.0, 20.0, 30.0], num_sims),
             team=np.full(3 * num_sims, team, dtype=int),
         )
         return throws, state.tile_sheet_states(sheet_states, 3)

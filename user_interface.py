@@ -16,8 +16,6 @@ from constants import (
     max_release_angle,
     min_release_speed,
     max_release_speed,
-    min_release_y,
-    max_release_y,
 )
 from state import (
     Throw,
@@ -51,11 +49,9 @@ def denormalize(normalized, min, max):
 class UIState:
     angle_val: float = 0.0
     speed_val: float = 2.13
-    y_val: float = 2.5
     turn_val: int = 1
     dragging_angle: bool = False
     dragging_speed: bool = False
-    dragging_y: bool = False
     bot_throw: Throw | None = None
     bot_throw_safe: Throw | None = None
     bot_throw_v: Throw | None = None
@@ -71,7 +67,6 @@ class UIState:
             angle_deg=self.angle_val,
             speed=self.speed_val,
             turn=self.turn_val,
-            y_val=self.y_val,
             team=team,
         )
 
@@ -286,7 +281,6 @@ def draw_panel(
     surface,
     angle,
     speed,
-    y_val,
     turn_val,
     score,
     bot_throw=None,
@@ -381,22 +375,6 @@ def draw_panel(
     surface.blit(
         font.render(f"Speed: {speed:.2f} m/s", True, (200, 200, 200)),
         (speed_x, panel_y + 12),
-    )
-
-    # Y offset slider
-    y_x = 820
-    pygame.draw.rect(
-        surface,
-        (100, 100, 100),
-        (y_x, slider_y - SLIDER_BAR_OFFSET, slider_w, SLIDER_BAR_HEIGHT),
-        border_radius=4,
-    )
-    y_t = normalize(y_val, min_release_y, max_release_y)
-    pygame.draw.circle(
-        surface, (200, 200, 200), (int(y_x + y_t * slider_w), slider_y), 10
-    )
-    surface.blit(
-        font.render(f"Y: {y_val:.2f} m", True, (200, 200, 200)), (y_x, panel_y + 12)
     )
 
     # Score display
@@ -518,7 +496,6 @@ def draw_panel(
         bot_v_btn_rect,
         (angle_x, slider_y, slider_w),
         (speed_x, slider_y, slider_w),
-        (y_x, slider_y, slider_w),
         turn_rect,
     )
 
@@ -539,7 +516,6 @@ def render_ui(
         surface,
         ui_state.angle_val,
         ui_state.speed_val,
-        ui_state.y_val,
         ui_state.turn_val,
         score,
         ui_state.bot_throw,
@@ -570,7 +546,6 @@ def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_contro
     if update_controls:
         ui_state.angle_val = released_throw.angle_deg
         ui_state.speed_val = released_throw.speed
-        ui_state.y_val = released_throw.y_val
         ui_state.turn_val = released_throw.turn
     return next_sheet_states
 
@@ -597,13 +572,11 @@ def handle_mouse_input(
             bot_v_btn_rect,
             (ax, ay, aw),
             (sx, sy, sw_),
-            (yx, yy, yw),
             turn_rect,
         ) = draw_panel(
             screen,
             ui_state.angle_val,
             ui_state.speed_val,
-            ui_state.y_val,
             ui_state.turn_val,
             score,
             ui_state.bot_throw,
@@ -621,21 +594,11 @@ def handle_mouse_input(
             sx
             + normalize(ui_state.speed_val, min_release_speed, max_release_speed) * sw_
         )
-        y_knob_x = int(
-            yx + normalize(ui_state.y_val, min_release_y, max_release_y) * yw
-        )
-
         next_team_to_play = int(current_sheet_states.team_with_fewer_stones()[0])
 
         if btn_rect.collidepoint(mx, my):
             # Add stone to sheet
-            throw = Throw(
-                angle_deg=ui_state.angle_val,
-                speed=ui_state.speed_val,
-                turn=ui_state.turn_val,
-                y_val=ui_state.y_val,
-                team=next_team_to_play,
-            )
+            throw = ui_state.to_next_throw(next_team_to_play)
             next_sheet_states = _apply_throw(ui_state, next_sheet_states, throw)
         elif bot_btn_rect.collidepoint(mx, my) and ui_state.bot_throw:
             if not current_sheet_states.is_any_stone_moving():
@@ -672,7 +635,6 @@ def handle_mouse_input(
         # Define slider bar rectangles for click detection
         angle_rect = pygame.Rect(ax, ay - SLIDER_BAR_OFFSET, aw, SLIDER_BAR_HEIGHT)
         speed_rect = pygame.Rect(sx, sy - SLIDER_BAR_OFFSET, sw_, SLIDER_BAR_HEIGHT)
-        y_rect = pygame.Rect(yx, yy - SLIDER_BAR_OFFSET, yw, SLIDER_BAR_HEIGHT)
         if angle_rect.collidepoint(mx, my):
             # Handle direct clicks on slider bars to set values
             t = max(0.0, min(1.0, (mx - ax) / aw))
@@ -680,9 +642,6 @@ def handle_mouse_input(
         if speed_rect.collidepoint(mx, my):
             t = max(0.0, min(1.0, (mx - sx) / sw_))
             ui_state.speed_val = denormalize(t, min_release_speed, max_release_speed)
-        if y_rect.collidepoint(mx, my):
-            t = max(0.0, min(1.0, (mx - yx) / yw))
-            ui_state.y_val = denormalize(t, min_release_y, max_release_y)
         if (
             abs(mx - angle_knob_x) < KNOB_CLICK_RADIUS
             and abs(my - ay) < KNOB_CLICK_RADIUS
@@ -694,9 +653,7 @@ def handle_mouse_input(
             and abs(my - sy) < KNOB_CLICK_RADIUS
         ):
             ui_state.dragging_speed = True
-        if abs(mx - y_knob_x) < KNOB_CLICK_RADIUS and abs(my - yy) < KNOB_CLICK_RADIUS:
-            ui_state.dragging_y = True
-        elif turn_rect.collidepoint(mx, my):
+        if turn_rect.collidepoint(mx, my):
             # Toggle turn direction
             ui_state.turn_val = {1: -1, -1: 1, 0: 1}[ui_state.turn_val]
 
@@ -704,18 +661,16 @@ def handle_mouse_input(
         # Stop dragging on mouse up
         ui_state.dragging_angle = False
         ui_state.dragging_speed = False
-        ui_state.dragging_y = False
 
     elif event.type == pygame.MOUSEMOTION and (
-        ui_state.dragging_angle or ui_state.dragging_speed or ui_state.dragging_y
+        ui_state.dragging_angle or ui_state.dragging_speed
     ):
         # Update slider values during drag
         mx, my = event.pos
-        _, _, _, _, (ax, ay, aw), (sx, sy, sw_), (yx, yy, yw), _ = draw_panel(
+        _, _, _, _, (ax, ay, aw), (sx, sy, sw_), _ = draw_panel(
             screen,
             ui_state.angle_val,
             ui_state.speed_val,
-            ui_state.y_val,
             ui_state.turn_val,
             score,
             ui_state.bot_throw,
@@ -730,8 +685,4 @@ def handle_mouse_input(
         if ui_state.dragging_speed:
             t = max(0.0, min(1.0, (mx - sx) / sw_))
             ui_state.speed_val = denormalize(t, min_release_speed, max_release_speed)
-        if ui_state.dragging_y:
-            t = max(0.0, min(1.0, (mx - yx) / yw))
-            ui_state.y_val = denormalize(t, min_release_y, max_release_y)
-
     return ui_state, next_sheet_states

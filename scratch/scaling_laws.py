@@ -199,7 +199,6 @@ def evaluate_second_to_last_policy_sweep(
     second_to_last_team: int = 1,
     num_angles: int = 10,
     num_speeds: int = 10,
-    num_y_vals: int = 6,
 ) -> pl.DataFrame:
     """Compare NN and grid-search second throws from the same candidate grid.
 
@@ -207,7 +206,7 @@ def evaluate_second_to_last_policy_sweep(
     both use actual-score grid search for the final throw. The result reports
     final points scored by ``second_to_last_team`` and their standard error.
     """
-    throw_searcher = bot.ThrowsGridSearcher(num_angles, num_speeds, num_y_vals)
+    throw_searcher = bot.ThrowsGridSearcher(num_angles, num_speeds)
     rows: list[dict[str, float | int | str]] = []
     for path in paths:
         path = Path(path)

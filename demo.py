@@ -44,7 +44,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
         sheet_states, team
     )
     safe_greedy_policy = safe_greedy_throw_policy(
-        bot.ThrowsGridSearcher(num_angles=20, num_speeds=20, num_y_vals=6),
+        bot.ThrowsGridSearcher(num_angles=20, num_speeds=20),
         max_stones=2 * STONES_PER_SIDE,
         perturbations=bot.DEFAULT_THROW_PERTURBATIONS,
         robust_top_fraction=DEFAULT_ROBUST_TOP_FRACTION,

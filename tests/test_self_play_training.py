@@ -9,7 +9,7 @@ CONFIG = sp.SelfPlayConfig(
     max_stones=10,
     num_stones_per_side=5,
     num_states=2,
-    grid_size=(2, 2, 2),
+    grid_size=(2, 2),
     hidden_layer_size=4,
 )
 BOARDS_PER_GAME = CONFIG.max_stones - CONFIG.start_turn

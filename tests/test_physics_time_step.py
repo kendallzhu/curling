@@ -80,16 +80,16 @@ def test_time_step_limit_vs_unlimited_with_collisions():
         {
             "num_throws": 2000,
             "distance_counts": {
-                "greater_than_1e-06": 8,
+                "greater_than_1e-06": 12,
                 "greater_than_0.0001": 0,
                 "greater_than_0.001": 0,
                 "greater_than_0.01": 0,
                 "greater_than_0.1": 0,
             },
             "percentile_distances": {
-                "p90": "5.46e-08",
-                "p99": "6.39e-07",
-                "p100": "2.79e-06",
+                "p90": "6.17e-08",
+                "p99": "6.08e-07",
+                "p100": "6.65e-06",
             },
         }
     )

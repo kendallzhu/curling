@@ -116,7 +116,7 @@ def generate_throw_number_evaluation_data(
     *,
     num_games: int = 40,
     seed: int = 2026,
-    grid_size: tuple[int, int, int] = (10, 10, 4),
+    grid_size: tuple[int, int] = (10, 10),
     throw_batch_size: int = 64,
 ) -> dict[int, PerturbationEvaluationData]:
     """Build per-throw calibration datasets from demo-style example ends.
@@ -209,7 +209,6 @@ def generate_throw_number_evaluation_data(
                 for offset in perturbations.speed_offsets
             ]),
             turn=np.tile(selected_throws.turn, num_outcomes),
-            y_val=np.tile(selected_throws.y_val, num_outcomes),
             team=np.tile(selected_throws.team, num_outcomes),
         )
         outcome_states = physics_cache.cached_physics.run_until_stopping(

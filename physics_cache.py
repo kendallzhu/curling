@@ -98,7 +98,6 @@ class CachedPhysics:
                 angle_deg=np.zeros(len(sheet_states.x)),
                 speed=np.zeros(len(sheet_states.x)),
                 turn=np.zeros(len(sheet_states.x), dtype=int),
-                y_val=np.zeros(len(sheet_states.x)),
                 team=np.zeros(len(sheet_states.x), dtype=int),
             )
         else:

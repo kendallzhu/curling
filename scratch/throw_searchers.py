@@ -10,10 +10,8 @@ import bot
 from constants import (
     max_release_angle,
     max_release_speed,
-    max_release_y,
     min_release_angle,
     min_release_speed,
-    min_release_y,
     turn_options,
 )
 from state import SheetStates, Throws, tile_sheet_states
@@ -46,7 +44,6 @@ class HierarchicalRandomThrows(bot.ThrowSearcher):
             angle_deg=self.rng.uniform(min_release_angle, max_release_angle, size=count),
             speed=self.rng.uniform(min_release_speed, max_release_speed, size=count),
             turn=self.rng.choice(turn_options, size=count, replace=True),
-            y_val=self.rng.uniform(min_release_y, max_release_y, size=count),
             team=np.full(count, team, dtype=int),
         )
 
@@ -60,7 +57,6 @@ class HierarchicalRandomThrows(bot.ThrowSearcher):
         current = self._random_throws(team, self.n_initial_throws * num_sims)
         angle_width = max_release_angle - min_release_angle
         speed_width = max_release_speed - min_release_speed
-        y_width = max_release_y - min_release_y
         for num_refined_throws, noise_scale in self.refinement_levels:
             num_current_throws = current.angle_deg.size // num_sims
             current_states = tile_sheet_states(sheet_states, num_current_throws)
@@ -90,11 +86,6 @@ class HierarchicalRandomThrows(bot.ThrowSearcher):
                             min_release_speed, max_release_speed,
                         ),
                         turn=current.turn[current_indices],
-                        y_val=np.clip(
-                            current.y_val[current_indices]
-                            + self.rng.normal(0, noise_scale * y_width, num_refined_throws),
-                            min_release_y, max_release_y,
-                        ),
                         team=np.full(num_refined_throws, team, dtype=int),
                     )
                 )
@@ -102,7 +93,6 @@ class HierarchicalRandomThrows(bot.ThrowSearcher):
                 angle_deg=np.concatenate([t.angle_deg for t in refined]).reshape(num_sims, -1).T.ravel(),
                 speed=np.concatenate([t.speed for t in refined]).reshape(num_sims, -1).T.ravel(),
                 turn=np.concatenate([t.turn for t in refined]).reshape(num_sims, -1).T.ravel(),
-                y_val=np.concatenate([t.y_val for t in refined]).reshape(num_sims, -1).T.ravel(),
                 team=np.full(num_sims * num_refined_throws, team, dtype=int),
             )
 
@@ -139,7 +129,6 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
             angle_deg=self.rng.uniform(min_release_angle, max_release_angle, count),
             speed=self.rng.uniform(min_release_speed, max_release_speed, count),
             turn=self.rng.choice(turn_options, count, replace=True),
-            y_val=self.rng.uniform(min_release_y, max_release_y, count),
             team=np.full(count, team, dtype=int),
         )
 
@@ -157,7 +146,6 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
         )
         angle_width = max_release_angle - min_release_angle
         speed_width = max_release_speed - min_release_speed
-        y_width = max_release_y - min_release_y
 
         for num_generated, num_selected in self.level_configs:
             pool = self._random_throws(team, num_generated * num_sims)
@@ -169,7 +157,7 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
                 pool_indices = np.arange(num_generated) * num_sims + sim_idx
                 existing_indices = np.arange(existing_count) * num_sims + sim_idx
                 log_penalty = np.zeros(num_generated)
-                for cell in range(64):
+                for cell in range(16):
                     pool_local = np.flatnonzero(pool_cells[:, sim_idx] == cell)
                     existing_local = np.flatnonzero(existing_cells[:, sim_idx] == cell)
                     if pool_local.size == 0 or existing_local.size == 0:
@@ -179,7 +167,6 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
                     distance = np.sqrt(
                         ((pool.angle_deg[pool_cell_indices, None] - existing.angle_deg[existing_cell_indices]) / angle_width) ** 2
                         + ((pool.speed[pool_cell_indices, None] - existing.speed[existing_cell_indices]) / speed_width) ** 2
-                        + ((pool.y_val[pool_cell_indices, None] - existing.y_val[existing_cell_indices]) / y_width) ** 2
                         + (pool.turn[pool_cell_indices, None] != existing.turn[existing_cell_indices])
                     )
                     badness = existing_scores[:, sim_idx].max() - existing_scores[existing_local, sim_idx]
@@ -194,7 +181,6 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
                 angle_deg=pool.angle_deg[selected_indices],
                 speed=pool.speed[selected_indices],
                 turn=pool.turn[selected_indices],
-                y_val=pool.y_val[selected_indices],
                 team=np.full(num_sims * num_selected, team, dtype=int),
             )
             selected_states = tile_sheet_states(sheet_states, num_selected)
@@ -206,8 +192,7 @@ class RepulsiveHierarchicalRandomThrows(bot.ThrowSearcher):
 
     @staticmethod
     def _cell_ids(throws: Throws, num_throws: int, num_sims: int) -> np.ndarray:
-        """Return 4x4x4 continuous-parameter cell IDs."""
+        """Return 4x4 continuous-parameter cell IDs."""
         angle = np.clip(((throws.angle_deg - min_release_angle) / (max_release_angle - min_release_angle) * 4).astype(int), 0, 3).reshape(num_throws, num_sims)
         speed = np.clip(((throws.speed - min_release_speed) / (max_release_speed - min_release_speed) * 4).astype(int), 0, 3).reshape(num_throws, num_sims)
-        y_val = np.clip(((throws.y_val - min_release_y) / (max_release_y - min_release_y) * 4).astype(int), 0, 3).reshape(num_throws, num_sims)
-        return angle * 16 + speed * 4 + y_val
+        return angle * 4 + speed

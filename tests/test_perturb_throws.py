@@ -9,7 +9,6 @@ def test_perturb_throws_should_only_change_angle_and_speed_by_allowed_outcomes()
         angle_deg=np.full(n, 10.0),
         speed=np.full(n, 2.2),
         turn=np.zeros(n, dtype=int),
-        y_val=np.zeros(n),
         team=np.zeros(n, dtype=int),
     )
     out = bot.perturb_throws(throws, rng=np.random.default_rng(0))
@@ -18,3 +17,5 @@ def test_perturb_throws_should_only_change_angle_and_speed_by_allowed_outcomes()
     actual = set(zip(np.round(out.angle_deg - 10.0, 6), np.round(out.speed - 2.2, 6)))
     assert actual == allowed
     assert np.array_equal(out.turn, throws.turn)
+    np.testing.assert_allclose(out.y_val, 2.5 + 9 * np.tan(np.deg2rad(out.angle_deg)))
+    assert np.any(out.y_val != throws.y_val)

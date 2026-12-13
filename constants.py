@@ -2,6 +2,7 @@ import math
 import os
 
 starting_release_point = 11.2776
+HACK_TO_RELEASE_M = 9.0
 center_of_target_house = 39.624
 house_outer_circle_radius = 1.8288
 
@@ -31,8 +32,6 @@ min_release_angle = -4.0
 max_release_angle = 4.0
 min_release_speed = 2.0
 max_release_speed = 2.5
-min_release_y = 2.25
-max_release_y = 2.75
 turn_options = (-1, 1)
 
 _repo_root = os.path.dirname(os.path.abspath(__file__))

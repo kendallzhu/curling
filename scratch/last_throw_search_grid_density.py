@@ -91,7 +91,7 @@ def run_experiment(
     sheet_states: state.SheetStates,
     *,
     team: int,
-    grid_sizes: list[tuple[int, int, int]],
+    grid_sizes: list[tuple[int, int]],
     random_throws_per_state: int,
     hierarchical_random_initial_throws: int,
     hierarchical_random_levels: list[tuple[int, float]],
@@ -102,7 +102,7 @@ def run_experiment(
     target_trajectories: int,
     seed: int,
 ) -> tuple[
-    dict[tuple[int, int, int], dict[str, Any]],
+    dict[tuple[int, int], dict[str, Any]],
     dict[str, Any],
     dict[str, Any],
     dict[str, Any],
@@ -120,7 +120,7 @@ def run_experiment(
             target_trajectories=target_trajectories,
         )
 
-    reference = grid_results[max(grid_sizes, key=lambda size: np.prod(size) * 3)]
+    reference = grid_results[max(grid_sizes, key=lambda size: np.prod(size) * 2)]
     reference_best = reference["best_scores"]
     grid_summary = []
     for grid_size, result in grid_results.items():
@@ -240,7 +240,7 @@ def run_experiment(
 
 
 def plot_score_gaps(
-    grid_results: dict[tuple[int, int, int], dict[str, Any]],
+    grid_results: dict[tuple[int, int], dict[str, Any]],
     random_result: dict[str, Any],
     hierarchical_result: dict[str, Any],
     repulsive_result: dict[str, Any],
@@ -252,7 +252,7 @@ def plot_score_gaps(
     logging.getLogger("matplotlib.font_manager").setLevel(logging.WARNING)
     import matplotlib.pyplot as plt
 
-    reference = max(grid_results, key=lambda size: np.prod(size) * 3)
+    reference = max(grid_results, key=lambda size: np.prod(size) * 2)
     reference_best = grid_results[reference]["best_scores"]
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
     for grid_size, result in grid_results.items():

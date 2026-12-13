@@ -19,3 +19,6 @@ venv/bin/python -m pytest -q
 ```
 
 New throws in the demo and bot search use clockwise or counterclockwise spin.
+Their release position is the center line plus `9 m * tan(angle)`, with the
+angle converted from degrees to radians. Search grids specify angle and speed
+counts only.

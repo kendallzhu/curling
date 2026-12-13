@@ -51,7 +51,7 @@ def _choose_throw(
         indices = winners * num_states + np.arange(num_states)
         return state.Throws(
             angle_deg=candidates.angle_deg[indices], speed=candidates.speed[indices],
-            turn=candidates.turn[indices], y_val=candidates.y_val[indices],
+            turn=candidates.turn[indices],
             team=candidates.team[indices],
         )
 

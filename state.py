@@ -1,9 +1,12 @@
 import numpy as np
 import math
 from dataclasses import dataclass
+from typing import overload
 from constants import (
+    HACK_TO_RELEASE_M,
     SHEET_H_M,
     STONE_RADIUS_M,
+    center_line_y,
     center_of_target_house,
     house_outer_circle_radius,
     starting_release_point,
@@ -104,13 +107,28 @@ def concat(states: list[SheetStates]) -> SheetStates:
     )
 
 
+@overload
+def release_y(angle_deg: float) -> float: ...
+
+
+@overload
+def release_y(angle_deg: np.ndarray) -> np.ndarray: ...
+
+
+def release_y(angle_deg: float | np.ndarray) -> float | np.ndarray:
+    return center_line_y + HACK_TO_RELEASE_M * np.tan(np.deg2rad(angle_deg))
+
+
 @dataclass
 class Throw:
     angle_deg: float
     speed: float
     turn: int
-    y_val: float
     team: int
+
+    @property
+    def y_val(self) -> float:
+        return release_y(self.angle_deg)
 
 
 @dataclass
@@ -118,17 +136,30 @@ class Throws:
     angle_deg: np.ndarray
     speed: np.ndarray
     turn: np.ndarray
-    y_val: np.ndarray
     team: np.ndarray
+
+    @property
+    def y_val(self) -> np.ndarray:
+        return release_y(self.angle_deg)
 
     def get_throw(self, index: int = 0) -> Throw:
         return Throw(
             angle_deg=float(self.angle_deg[index]),
             speed=float(self.speed[index]),
             turn=int(self.turn[index]),
-            y_val=float(self.y_val[index]),
             team=int(self.team[index]),
         )
+
+
+@dataclass
+class RecordedThrow:
+    """A replayed release with its original, independently recorded position."""
+
+    angle_deg: float
+    speed: float
+    turn: int
+    y_val: float
+    team: int
 
 
 def concat_throws(throws_list: list[Throws]) -> Throws:
@@ -136,7 +167,6 @@ def concat_throws(throws_list: list[Throws]) -> Throws:
         angle_deg=np.concatenate([t.angle_deg for t in throws_list], axis=0),
         speed=np.concatenate([t.speed for t in throws_list], axis=0),
         turn=np.concatenate([t.turn for t in throws_list], axis=0),
-        y_val=np.concatenate([t.y_val for t in throws_list], axis=0),
         team=np.concatenate([t.team for t in throws_list], axis=0),
     )
 
@@ -243,7 +273,7 @@ def add_stones_from_throws(state: SheetStates, throws: Throws) -> SheetStates:
     )
 
 
-def add_new_stone(state: SheetStates, throw: Throw) -> SheetStates:
+def add_new_stone(state: SheetStates, throw: Throw | RecordedThrow) -> SheetStates:
     num_sims = state.x.shape[0]
     angle_rad = math.radians(throw.angle_deg)
     return add_new_stone_raw(
