@@ -81,3 +81,19 @@ def test_padded_value_features_should_mark_thrown_and_future_slots():
 
     np.testing.assert_array_equal(raw[0, 1:5], [0, 0, 1, 1])
     np.testing.assert_array_equal(raw[0, 5:9], [1, 1, 0, 0])
+
+
+def test_value_policy_marks_only_thrown_stones(monkeypatch):
+    network = curling_nn.ValueNetwork(seed=0, num_stones=4, hidden_layer_size=4)
+    normalizer = dataset.Normalizer(np.zeros(25), np.ones(25))
+    inputs = []
+    monkeypatch.setattr(network, "run", lambda features: inputs.append(features) or np.zeros((1, 5, 1)))
+    monkeypatch.setattr(bot.cached_physics, "run_until_stopping", lambda *, sheet_states: sheet_states)
+    policy = bot.ArgmaxThrowPolicy.from_value_network(
+        network, normalizer, bot.ThrowsGridSearcher(1, 1)
+    )
+    throws = state.Throws(np.array([0.]), np.array([2.]), np.array([1]), np.array([0]))
+
+    policy.scoring_function(state.empty_board(1), throws)
+
+    np.testing.assert_array_equal(inputs[0][0, 5:9, 0], [1, 0, 0, 0])

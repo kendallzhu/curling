@@ -10,6 +10,7 @@ from constants import (
     frac_pivot_time,
 )
 from state import SheetStates
+from physics_boundary import boundary_times, remove_outside
 
 R = STONE_RADIUS_M
 r = STONE_INNER_RING_RADIUS_M
@@ -43,6 +44,13 @@ def _separate_overlapping(x, y):
         i = 1
         j = 0
         while i < num_stones:
+            if x[s, i] == NOT_IN_PLAY_X or x[s, j] == NOT_IN_PLAY_X:
+                if j < i - 1:
+                    j += 1
+                else:
+                    i += 1
+                    j = 0
+                continue
             dx = x[s, i] - x[s, j]
             dy = y[s, i] - y[s, j]
             dist = (dx * dx + dy * dy) ** 0.5
@@ -218,7 +226,9 @@ def run_to_next_collision_or_stop(
     sheet_states: SheetStates,
     max_frame_time: float,
 ) -> tuple[np.ndarray, SheetStates]:
+    remove_outside(sheet_states)
     separate_overlapping_stones(sheet_states)
+    remove_outside(sheet_states)
     num_sims_total = sheet_states.velocities.v.shape[0]
     if sheet_states.x.shape[1] == 0:
         return np.zeros((num_sims_total, 1)), sheet_states
@@ -237,6 +247,8 @@ def run_to_next_collision_or_stop(
 
     time_to_stop = v / _mu_g
     next_stop_time = np.min(np.where(v > 0, time_to_stop, np.inf), axis=1)
+    exit_times = boundary_times(x, y, v, theta, rotation_directions)
+    next_exit_time = np.min(exit_times, axis=1)
 
     # ── collision detection ──────────────────────────────────────────────────
     if num_stones >= 2:
@@ -267,10 +279,11 @@ def run_to_next_collision_or_stop(
     )
 
     next_event_is_collision = collision_time_is_due & (
-        unadjusted_collision_time <= np.fmin(next_stop_time, max_frame_time)
+        (unadjusted_collision_time < next_exit_time)
+        & (unadjusted_collision_time <= np.fmin(next_stop_time, max_frame_time))
     )
     time_to_next_event = np.fmin(
-        next_collision_time, np.fmin(next_stop_time, max_frame_time)
+        next_collision_time, np.fmin(next_exit_time, np.fmin(next_stop_time, max_frame_time))
     ).reshape((num_sims, 1))
 
     time_to_next_event = np.where(
@@ -292,6 +305,11 @@ def run_to_next_collision_or_stop(
     )
     theta = theta_new
     v = np.fmax(v - _mu_g * time_to_next_event, 0)
+    exited = np.isfinite(exit_times) & (exit_times <= time_to_next_event)
+    x[exited] = NOT_IN_PLAY_X
+    y[exited] = NOT_IN_PLAY_X
+    v[exited] = 0
+    theta[exited] = 0
 
     all_sims = np.arange(num_sims, dtype=int)
     next_event_is_actual_collision = next_event_is_collision * (
@@ -331,7 +349,9 @@ def run_to_next_collision_or_stop(
 
 
 def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> SheetStates:
+    remove_outside(sheet_states)
     separate_overlapping_stones(sheet_states)
+    remove_outside(sheet_states)
     while np.max(sheet_states.velocities.v) > 0:
         _, sheet_states = run_to_next_collision_or_stop(
             sheet_states=sheet_states, max_frame_time=max_frame_time

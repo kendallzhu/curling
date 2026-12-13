@@ -97,6 +97,7 @@ def _copy_initial_training_stats(
 
 
 _pad_states = curling_nn.pad_sheet_states
+_ROW_SELECTION = "model_afterstates_v1"
 
 
 class EpochMetrics(TypedDict):
@@ -198,10 +199,20 @@ def label_visited_states(
 ) -> seq.SequentialDataset:
     """Label every visited board with the final team-0 net score."""
     final_scores = scoring.get_net_score_for_team(final_state, 0)
-    rows = state.concat([_pad_states(states, config.max_stones) for states in visited])
+    rows = (
+        state.concat([_pad_states(states, config.max_stones) for states in visited])
+        if visited else state.take_sheet_states(
+            _pad_states(final_state, config.max_stones), np.array([], dtype=int)
+        )
+    )
     labels = np.tile(final_scores, len(visited))
+    num_thrown = np.concatenate([
+        np.full(states.x.shape[0], states.x.shape[1], dtype=int)
+        for states in visited
+    ]) if visited else np.array([], dtype=int)
     return seq.SequentialDataset(
-        rows, labels, config.max_stones, config.num_stones_per_side
+        rows, labels, config.max_stones, config.num_stones_per_side, num_thrown,
+        _ROW_SELECTION,
     )
 
 
@@ -212,11 +223,16 @@ def _generate_labeled_rollout(
     *,
     config: SelfPlayConfig,
     rng: np.random.Generator,
+    model_team: int | None = None,
 ) -> seq.SequentialDataset:
     visited, final_state = rollout_games(
         start_states, team0_policy, team1_policy, config=config, rng=rng
     )
-    return label_visited_states(visited, final_state, config=config)
+    after_model_throws = [
+        states for states in visited[1:]
+        if model_team is None or int(states.stone_teams()[0, -1]) == model_team
+    ]
+    return label_visited_states(after_model_throws, final_state, config=config)
 
 
 def _generate_start_states(
@@ -240,7 +256,7 @@ def generate_self_play_batch(
     rng: np.random.Generator,
     num_games: int | None = None,
 ) -> seq.SequentialDataset:
-    """Generate labeled states from a sampled turn through the penultimate turn."""
+    """Generate labeled states after each model throw, excluding the final greedy throw."""
     num_games = config.num_states if num_games is None else num_games
     start = _generate_start_states(num_games, config=config, rng=rng)
     searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
@@ -292,14 +308,16 @@ def generate_model_vs_greedy_batch(
         )
         batches.append(
             _generate_labeled_rollout(
-                start, *policies, config=config, rng=rng
+                start, *policies, config=config, rng=rng, model_team=model_team
             )
         )
 
     states = state.concat([batch.sheet_states for batch in batches])
     scores = np.concatenate([batch.final_scores for batch in batches])
     return seq.SequentialDataset(
-        states, scores, config.max_stones, config.num_stones_per_side
+        states, scores, config.max_stones, config.num_stones_per_side,
+        np.concatenate([batch.thrown_counts() for batch in batches]),
+        _ROW_SELECTION,
     )
 
 
@@ -346,8 +364,12 @@ def generate_training_batch(
 
     states = state.concat([batch.sheet_states for batch in batches])
     scores = np.concatenate([batch.final_scores for batch in batches])
+    if scores.size == 0:
+        raise ValueError("No model throws available for training in generated games")
     return seq.SequentialDataset(
-        states, scores, config.max_stones, config.num_stones_per_side
+        states, scores, config.max_stones, config.num_stones_per_side,
+        np.concatenate([batch.thrown_counts() for batch in batches]),
+        _ROW_SELECTION,
     )
 
 
@@ -365,7 +387,9 @@ def retain_and_combine(
     combined_states = state.concat([new_data.sheet_states, retained])
     combined_scores = np.concatenate([new_data.final_scores, previous.final_scores[keep]])
     return seq.SequentialDataset(
-        combined_states, combined_scores, new_data.max_stones, new_data.num_stones_per_side
+        combined_states, combined_scores, new_data.max_stones, new_data.num_stones_per_side,
+        np.concatenate([new_data.thrown_counts(), previous.thrown_counts()[keep]]),
+        _ROW_SELECTION,
     )
 
 
@@ -377,6 +401,8 @@ def train_from_weights(
     seed: int,
 ) -> tuple[object, dataset.Normalizer, list[EpochMetrics]]:
     """Train in-place from the supplied checkpoint using the old schedule."""
+    if config.training_iterations < 1:
+        raise ValueError("training_iterations must be positive")
     training_data = data.training_data()
     loss = nn.SoftmaxCrossEntropyLoss()
     targets = np.asarray(data.final_scores, dtype=float)
@@ -426,6 +452,49 @@ def run_self_play(
     Progress and estimated remaining time are printed after each checkpoint.
     """
     artifact_dir = Path(artifact_dir)
+    weights_dir = Path(weights_dir) if weights_dir is not None else None
+    if resume_from is None:
+        model, normalizer = seq.load_model(initial_model_path)
+        previous = (
+            seq.load_sequential_dataset(initial_dataset_path)
+            if initial_dataset_path is not None else None
+        )
+        start = 1
+    else:
+        checkpoint_path = artifact_dir / f"m_{resume_from}.npz"
+        if weights_dir is not None:
+            for candidate in (
+                weights_dir / "checkpoints" / f"m_{resume_from}.npz",
+                weights_dir / f"m_{resume_from}.npz",
+                checkpoint_path,
+            ):
+                if candidate.exists():
+                    checkpoint_path = candidate
+                    break
+        model, normalizer = seq.load_model(checkpoint_path)
+        previous = seq.load_sequential_dataset(artifact_dir / f"X_{resume_from}.npz")
+        start = resume_from + 1
+    if (previous is not None and previous.num_thrown is None
+            and previous.sheet_states.x.shape[1] == config.max_stones):
+        raise ValueError(
+            "padded training dataset has no per-row thrown counts; "
+            "start with a new self-play dataset"
+        )
+    if previous is not None and previous.row_selection != _ROW_SELECTION:
+        raise ValueError(
+            "training dataset does not identify model-after-throw rows; "
+            "start a new run without the old dataset"
+        )
+    if previous is not None and previous.sheet_states.x.shape[1] != config.max_stones:
+        previous = seq.SequentialDataset(
+            _pad_states(previous.sheet_states, config.max_stones),
+            previous.final_scores,
+            config.max_stones,
+            config.num_stones_per_side,
+            previous.thrown_counts(),
+            previous.row_selection,
+        )
+
     artifact_dir.mkdir(parents=True, exist_ok=True)
     weights_dir = (
         seq.ensure_model_checkpoint_run_dir(weights_dir)
@@ -466,15 +535,13 @@ def run_self_play(
                     range(config.start_turn + 1, config.max_stones)
                 ),
                 "final_turn_policy": "actual-score throw selection",
+                "row_selection": _ROW_SELECTION,
                 "labeled_states_per_start_state": (
-                    config.max_stones - config.start_turn
-                ),
-                "new_rows_per_iteration": (
-                    (config.max_stones - config.start_turn) * config.num_states
+                    "One after each model throw before the final greedy throw; "
+                    "both teams count in self-play."
                 ),
                 "label": (
-                    "Final net score for team 0, copied to states at turns "
-                    f"{config.start_turn} through {config.max_stones - 1}."
+                    "Final net score for team 0, copied to selected after-throw states."
                 ),
                 "retained_previous_row_probability": config.retention_probability(),
                 "throw_search": {
@@ -537,35 +604,6 @@ def run_self_play(
             saved_checkpoint_metrics = json.loads(
                 metrics_path.read_text()
             ).get("checkpoints", {})
-
-    if resume_from is None:
-        model, normalizer = seq.load_model(initial_model_path)
-        previous = (
-            seq.load_sequential_dataset(initial_dataset_path)
-            if initial_dataset_path is not None else None
-        )
-        start = 1
-    else:
-        checkpoint_path = artifact_dir / f"m_{resume_from}.npz"
-        if weights_dir is not None:
-            for candidate in (
-                weights_dir / "checkpoints" / f"m_{resume_from}.npz",
-                weights_dir / f"m_{resume_from}.npz",
-                checkpoint_path,
-            ):
-                if candidate.exists():
-                    checkpoint_path = candidate
-                    break
-        model, normalizer = seq.load_model(checkpoint_path)
-        previous = seq.load_sequential_dataset(artifact_dir / f"X_{resume_from}.npz")
-        start = resume_from + 1
-    if previous is not None and previous.sheet_states.x.shape[1] != config.max_stones:
-        previous = seq.SequentialDataset(
-            _pad_states(previous.sheet_states, config.max_stones),
-            previous.final_scores,
-            config.max_stones,
-            config.num_stones_per_side,
-        )
 
     results: dict[int, SelfPlayIteration] = {}
     started_at = last_checkpoint_at = perf_counter()
@@ -632,8 +670,10 @@ def run_self_play(
         checkpoint_at = perf_counter()
         elapsed = checkpoint_at - started_at
         remaining = elapsed / (i - start + 1) * (config.num_iterations - i)
+        loss_text = f"{losses[-1]:.4f}" if losses else "n/a"
         print(
             f"Checkpoint {i}/{config.num_iterations} saved | "
+            f"cross-entropy {loss_text} | "
             f"iteration {timedelta(seconds=round(checkpoint_at - last_checkpoint_at))} | "
             f"elapsed {timedelta(seconds=round(elapsed))} | "
             f"ETA {timedelta(seconds=round(remaining))}",

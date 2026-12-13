@@ -12,7 +12,7 @@ import state
 
 
 def _batch_key(sheet: state.SheetStates, throw: state.Throws) -> str:
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(b"sheet-boundary-v1")
     for values in (
         sheet.first_team, sheet.x, sheet.y, sheet.velocities.v,
         sheet.velocities.theta, sheet.rotation_directions,

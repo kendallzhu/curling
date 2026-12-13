@@ -36,11 +36,6 @@ def test_heatmap_scores_are_batched_and_use_throwing_team_perspective(monkeypatc
         lambda sheet_states, team: np.arange(sheet_states.x.shape[0]),
     )
     monkeypatch.setattr(
-        possible_throws.curling_nn,
-        "pad_sheet_states",
-        lambda sheet_states, max_stones: sheet_states,
-    )
-    monkeypatch.setattr(
         possible_throws.curling_nn.ValueInputFeatures,
         "create_of_sheet_states",
         staticmethod(

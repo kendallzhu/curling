@@ -1,0 +1,114 @@
+{
+  "run": "cp17",
+  "checkpoint": "m_17.npz",
+  "parameters": {
+    "games_per_seat": 50,
+    "start_turn": 0,
+    "opponents": [
+      "safe_greedy"
+    ],
+    "seed": 2026,
+    "grid_size": [
+      10,
+      10
+    ],
+    "max_stones": 10,
+    "perturbations": {
+      "angle_offsets_deg": [
+        0.0,
+        -0.2,
+        0.2,
+        -0.4,
+        0.4,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probabilities": [
+        0.3,
+        0.15,
+        0.15,
+        0.05,
+        0.05,
+        0.1,
+        0.1,
+        0.05,
+        0.05
+      ],
+      "speed_offsets": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.02,
+        0.02,
+        -0.04,
+        0.04
+      ]
+    }
+  },
+  "results": [
+    {
+      "run": "cp17",
+      "opponent": "safe_greedy",
+      "group": "model_team_0",
+      "num_games": 50,
+      "average_score": -1.22,
+      "standard_error": 0.10800604669391883,
+      "ci95_low": -1.431691851520081,
+      "ci95_high": -1.008308148479919,
+      "win_rate": 0.06,
+      "tie_rate": 0.0,
+      "loss_rate": 0.94,
+      "score_counts": {
+        "-3": 1,
+        "-2": 15,
+        "-1": 31,
+        "1": 3
+      }
+    },
+    {
+      "run": "cp17",
+      "opponent": "safe_greedy",
+      "group": "model_team_1",
+      "num_games": 50,
+      "average_score": 0.78,
+      "standard_error": 0.1648499627057332,
+      "ci95_low": 0.45689407309676294,
+      "ci95_high": 1.103105926903237,
+      "win_rate": 0.8,
+      "tie_rate": 0.0,
+      "loss_rate": 0.2,
+      "score_counts": {
+        "-2": 3,
+        "-1": 7,
+        "1": 29,
+        "2": 10,
+        "3": 1
+      }
+    },
+    {
+      "run": "cp17",
+      "opponent": "safe_greedy",
+      "group": "both",
+      "num_games": 100,
+      "average_score": -0.22,
+      "standard_error": 0.10117674976929013,
+      "ci95_low": -0.4183064295478086,
+      "ci95_high": -0.021693570452191363,
+      "win_rate": 0.43,
+      "tie_rate": 0.0,
+      "loss_rate": 0.57,
+      "score_counts": {
+        "-3": 1,
+        "-2": 18,
+        "-1": 38,
+        "1": 32,
+        "2": 10,
+        "3": 1
+      }
+    }
+  ]
+}

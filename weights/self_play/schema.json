@@ -96,15 +96,15 @@
   "input_vector": {
     "shape": ["batch_size", "1 + 6 * num_stones"],
     "representation": "Raw board features are concatenated in the segment order below, then normalized per column using feature_means and feature_stdevs saved in each checkpoint. If a standard deviation is zero, that feature is left unscaled.",
-    "padding_note": "The feature function determines thrown/not_thrown from the input SheetStates array width. If a caller pads SheetStates to num_stones before feature construction (as self-play does), every column is marked thrown and zero coordinates are processed as coordinates.",
+    "padding_note": "Version 2 uses the original thrown count per row when boards are padded. Version 1 used the input SheetStates array width, including any upstream padding.",
     "segments": [
       {"name": "first_team", "shape": ["batch_size", 1], "meaning": "Team ID (0 or 1) assigned to the first stone slot; subsequent stone-slot teams alternate."},
-      {"name": "not_thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for a column added by the feature function when extending a narrower SheetStates array to num_stones; otherwise 0."},
-      {"name": "thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for each column already present in the input SheetStates array; otherwise 0. This reflects array width, not whether a stone remains in play."},
-      {"name": "x", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot x coordinates in metres. Columns added by the feature function are 0; upstream padding remains a 0 coordinate."},
-      {"name": "y", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot y coordinates in metres. Columns added by the feature function are 0; upstream padding remains a 0 coordinate."},
-      {"name": "distance_from_house_center", "shape": ["batch_size", "num_stones"], "meaning": "Radial distance from the house center in metres. It is 0 for columns added by the feature function; upstream zero coordinates also have distance 0."},
-      {"name": "in_house", "shape": ["batch_size", "num_stones"], "meaning": "1 when the column's distance is less than house_outer_circle_radius + stone_radius, otherwise 0. Columns added by the feature function are 0; an upstream zero-coordinate column is evaluated at the house center and is 1."}
+      {"name": "not_thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for a future stone slot; otherwise 0."},
+      {"name": "thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for each stone already thrown, including stones knocked out of play; otherwise 0."},
+      {"name": "x", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot x coordinates in metres; 0 for future slots."},
+      {"name": "y", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot y coordinates in metres; 0 for future slots."},
+      {"name": "distance_from_house_center", "shape": ["batch_size", "num_stones"], "meaning": "Radial distance from the house center in metres; 0 for future slots."},
+      {"name": "in_house", "shape": ["batch_size", "num_stones"], "meaning": "1 for a thrown stone within house_outer_circle_radius + stone_radius of the center; otherwise 0."}
     ]
   },
   "output_vector": {

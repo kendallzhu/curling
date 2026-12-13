@@ -55,24 +55,30 @@ class ThrowPerturbations:
     def __post_init__(self):
         if self.speed_offsets is None:
             object.__setattr__(self, "speed_offsets", (0.0,) * len(self.angle_offsets_deg))
+        speed_offsets = self.speed_offsets
+        assert speed_offsets is not None
         if not (
-            len(self.angle_offsets_deg) == len(self.probabilities) == len(self.speed_offsets)
+            len(self.angle_offsets_deg) == len(self.probabilities) == len(speed_offsets)
         ):
             raise ValueError("offsets and probabilities must have the same length")
-        if not self.probabilities or not np.isclose(sum(self.probabilities), 1.0):
+        if not self.probabilities or not float(np.isclose(sum(self.probabilities), 1.0)):
             raise ValueError("perturbation probabilities must sum to one")
         if self.exact_outcome_indices().size != 1:
             raise ValueError("exactly one perturbation outcome must be unperturbed")
 
     def exact_outcome_indices(self) -> np.ndarray:
+        speed_offsets = self.speed_offsets
+        assert speed_offsets is not None
         no_change = (np.asarray(self.angle_offsets_deg) == 0.0) & (
-            np.asarray(self.speed_offsets) == 0.0
+            np.asarray(speed_offsets) == 0.0
         )
         return np.flatnonzero(no_change)
 
     def probability_of(self, angle_offset_deg: float, speed_offset: float) -> float:
-        match = np.isclose(self.angle_offsets_deg, angle_offset_deg) & np.isclose(
-            self.speed_offsets, speed_offset
+        speed_offsets = self.speed_offsets
+        assert speed_offsets is not None
+        match = np.isclose(np.asarray(self.angle_offsets_deg), angle_offset_deg) & np.isclose(
+            np.asarray(speed_offsets), speed_offset
         )
         return float(np.asarray(self.probabilities)[match][0])
 
@@ -110,7 +116,7 @@ def perturb_throw(
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
 ) -> Throw:
     """Sample a release from the fixed perturbation distribution."""
-    outcome = np.random.choice(len(perturbations.probabilities), p=perturbations.probabilities)
+    outcome = int(np.random.choice(len(perturbations.probabilities), p=perturbations.probabilities))
     return Throw(
         angle_deg=throw.angle_deg + perturbations.angle_offsets_deg[outcome],
         speed=throw.speed + perturbations.speed_offsets[outcome],
@@ -381,9 +387,8 @@ class ArgmaxThrowPolicy(CurlingPolicy):
             if final_states.x.shape[1] >= max_stones:
                 # Self-play never trains on full boards; the last throw is scored exactly.
                 return scoring.get_net_score_for_team(final_states, int(throws.team[0]))
-            padded = curling_nn.pad_sheet_states(final_states, max_stones)
             input_features = curling_nn.ValueInputFeatures.create_of_sheet_states(
-                padded, normalizer, max_stones
+                final_states, normalizer, max_stones
             )
             nn_output = neural_network.run(input_features[:, :, None])
             expected = neural_network.expected_score(nn_output)
@@ -499,9 +504,8 @@ def predict_score_distribution_after_throw(
     if final_states.x.shape[1] >= neural_network.num_stones:
         return None
 
-    padded = curling_nn.pad_sheet_states(final_states, neural_network.num_stones)
     input_features = curling_nn.ValueInputFeatures.create_of_sheet_states(
-        padded, normalizer, neural_network.num_stones
+        final_states, normalizer, neural_network.num_stones
     )
     logits = neural_network.run(input_features[:, :, None])
     probabilities = nn.softmax(logits).reshape(

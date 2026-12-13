@@ -58,9 +58,9 @@ def test_time_step_limit_matches_unlimited_on_empty_board():
                 "greater_than_0.1": 0,
             },
             "percentile_distances": {
-                "p90": "6.40e-14",
-                "p99": "1.07e-13",
-                "p100": "1.52e-13",
+                "p90": "4.26e-14",
+                "p99": "7.11e-14",
+                "p100": "9.95e-14",
             },
         }
     )
@@ -80,16 +80,16 @@ def test_time_step_limit_vs_unlimited_with_collisions():
         {
             "num_throws": 2000,
             "distance_counts": {
-                "greater_than_1e-06": 12,
+                "greater_than_1e-06": 10,
                 "greater_than_0.0001": 0,
                 "greater_than_0.001": 0,
                 "greater_than_0.01": 0,
                 "greater_than_0.1": 0,
             },
             "percentile_distances": {
-                "p90": "6.17e-08",
-                "p99": "6.08e-07",
-                "p100": "6.65e-06",
+                "p90": "4.47e-08",
+                "p99": "4.03e-07",
+                "p100": "6.45e-06",
             },
         }
     )

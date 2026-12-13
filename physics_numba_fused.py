@@ -32,6 +32,7 @@ from constants import (
     frac_pivot_time,
 )
 from state import SheetStates
+from physics_boundary import boundary_time, outside_sheet
 
 R = STONE_RADIUS_M
 r = STONE_INNER_RING_RADIUS_M
@@ -94,6 +95,13 @@ def _separate_sim(x, y):
     i = 1
     j = 0
     while i < num_stones:
+        if x[i] == _NOT_IN_PLAY_NB or x[j] == _NOT_IN_PLAY_NB:
+            if j < i - 1:
+                j += 1
+            else:
+                i += 1
+                j = 0
+            continue
         dx = x[i] - x[j]
         dy = y[i] - y[j]
         dist = (dx * dx + dy * dy) ** 0.5
@@ -175,6 +183,7 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
     num_stones = x.shape[0]
 
     next_stop_time = np.inf
+    next_exit_time = np.inf
     for i in range(num_stones):
         cs[i] = _cos(theta[i])
         sn[i] = math.sin(theta[i])
@@ -182,6 +191,9 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
             t_stop = v[i] / _MU_G_NB
             if t_stop < next_stop_time:
                 next_stop_time = t_stop
+        exit_time = boundary_time(x[i], y[i], v[i], theta[i], rot[i])
+        if exit_time < next_exit_time:
+            next_exit_time = exit_time
 
     # Earliest pair. Ties and NaN follow np.argmin: the first minimal index wins.
     best_time = np.inf
@@ -212,8 +224,9 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
     stop_or_frame = _fmin(next_stop_time, max_frame_time)
     next_event_is_collision = collision_time_is_due and (
         unadjusted_collision_time <= stop_or_frame
+        and unadjusted_collision_time < next_exit_time
     )
-    time_to_next_event = _fmin(next_collision_time, stop_or_frame)
+    time_to_next_event = _fmin(next_collision_time, _fmin(next_exit_time, stop_or_frame))
     if not np.isfinite(time_to_next_event):
         time_to_next_event = 0.0
 
@@ -221,6 +234,7 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
     t_sq = t * t
     for i in range(num_stones):
         v_i = v[i]
+        exit_time = boundary_time(x[i], y[i], v_i, theta[i], rot[i])
         if v_i == 0.0:
             distance_traveled = 0.0
         else:
@@ -241,6 +255,11 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
         y[i] = y[i] + dy_move
         theta[i] = theta_new
         v[i] = _fmax(v_i - _MU_G_NB * t, 0.0)
+        if np.isfinite(exit_time) and exit_time <= t:
+            x[i] = _NOT_IN_PLAY_NB
+            y[i] = _NOT_IN_PLAY_NB
+            v[i] = 0.0
+            theta[i] = 0.0
 
     if next_event_is_collision:
         first = best_j
@@ -298,13 +317,25 @@ def _sim_is_moving(v):
     return largest > 0.0
 
 
+@njit(cache=True)
+def _remove_outside_sim(x, y, v, theta):
+    for i in range(x.shape[0]):
+        if x[i] != _NOT_IN_PLAY_NB and outside_sheet(x[i], y[i]):
+            x[i] = _NOT_IN_PLAY_NB
+            y[i] = _NOT_IN_PLAY_NB
+            v[i] = 0.0
+            theta[i] = 0.0
+
+
 # ── Parallel kernels over sims ───────────────────────────────────────────────
 @njit(parallel=True, cache=True)
 def _run_to_next_kernel(x, y, v, theta, rot, max_frame_time, times):
     num_sims = x.shape[0]
     num_stones = x.shape[1]
     for s in prange(num_sims):
+        _remove_outside_sim(x[s], y[s], v[s], theta[s])
         _separate_sim(x[s], y[s])
+        _remove_outside_sim(x[s], y[s], v[s], theta[s])
         if _sim_is_moving(v[s]):
             cs = np.empty(num_stones)
             sn = np.empty(num_stones)
@@ -323,7 +354,9 @@ def _run_until_stopping_kernel(x, y, v, theta, rot, max_frame_time):
         cs = np.empty(num_stones)
         sn = np.empty(num_stones)
         while True:
+            _remove_outside_sim(x[s], y[s], v[s], theta[s])
             _separate_sim(x[s], y[s])
+            _remove_outside_sim(x[s], y[s], v[s], theta[s])
             if not _sim_is_moving(v[s]):
                 break
             _step_sim(x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time)

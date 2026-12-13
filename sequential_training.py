@@ -36,7 +36,7 @@ DatasetProgressCallback = Callable[["SequentialDataset", int], None]
 
 def _batch_key(sheet: state.SheetStates, throw: state.Throws) -> str:
     """Create an exact, shape-aware key for one vectorized request."""
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(b"sheet-boundary-v1")
     for values in (
         sheet.first_team, sheet.x, sheet.y, sheet.velocities.v,
         sheet.velocities.theta, sheet.rotation_directions,
@@ -242,10 +242,11 @@ def feature_width(max_stones: int) -> int:
 
 
 def raw_padded_sheet_state_features(
-    sheet_states: state.SheetStates, max_stones: int
+    sheet_states: state.SheetStates, max_stones: int,
+    num_thrown: np.ndarray | None = None,
 ) -> np.ndarray:
     """Return fixed-width features for states containing 0..max_stones stones."""
-    return curling_nn.raw_padded_sheet_state_features(sheet_states, max_stones)
+    return curling_nn.raw_padded_sheet_state_features(sheet_states, max_stones, num_thrown)
 
 
 def padded_training_data(
@@ -253,8 +254,9 @@ def padded_training_data(
     final_scores: np.ndarray,
     max_stones: int,
     num_stones_per_side: int,
+    num_thrown: np.ndarray | None = None,
 ) -> dataset.TrainingData:
-    raw = raw_padded_sheet_state_features(sheet_states, max_stones)
+    raw = raw_padded_sheet_state_features(sheet_states, max_stones, num_thrown)
     scores = np.asarray(final_scores, dtype=int).reshape(-1)
     if scores.size != raw.shape[0] or np.any(np.abs(scores) > num_stones_per_side):
         raise ValueError("score labels do not match the dataset")
@@ -269,10 +271,18 @@ class SequentialDataset:
     final_scores: np.ndarray
     max_stones: int
     num_stones_per_side: int
+    num_thrown: np.ndarray | None = None
+    row_selection: str | None = None
+
+    def thrown_counts(self) -> np.ndarray:
+        if self.num_thrown is not None:
+            return self.num_thrown
+        return np.full(self.sheet_states.x.shape[0], self.sheet_states.x.shape[1], dtype=int)
 
     def training_data(self) -> dataset.TrainingData:
         return padded_training_data(
-            self.sheet_states, self.final_scores, self.max_stones, self.num_stones_per_side
+            self.sheet_states, self.final_scores, self.max_stones, self.num_stones_per_side,
+            self.num_thrown,
         )
 
 
@@ -295,6 +305,7 @@ def fixed_validation_splits(
     validation = padded_training_data(
         state.take_sheet_states(data.sheet_states, validation_idx),
         data.final_scores[validation_idx], data.max_stones, data.num_stones_per_side,
+        data.thrown_counts()[validation_idx],
     )
     splits = {}
     for train_size in train_sizes:
@@ -302,6 +313,7 @@ def fixed_validation_splits(
             state.take_sheet_states(data.sheet_states, training_idx[:train_size]),
             data.final_scores[training_idx[:train_size]],
             data.max_stones, data.num_stones_per_side,
+            data.thrown_counts()[training_idx[:train_size]],
         )
         splits[train_size] = (train, validation)
     return splits
@@ -311,8 +323,7 @@ def write_sequential_dataset(path: str | Path, data: SequentialDataset) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     s = data.sheet_states
-    np.savez_compressed(
-        path,
+    arrays = dict(
         first_team=s.first_team,
         x=s.x,
         y=s.y,
@@ -323,6 +334,11 @@ def write_sequential_dataset(path: str | Path, data: SequentialDataset) -> None:
         max_stones=np.asarray(data.max_stones),
         num_stones_per_side=np.asarray(data.num_stones_per_side),
     )
+    if data.num_thrown is not None:
+        arrays["num_thrown"] = data.num_thrown
+    if data.row_selection is not None:
+        arrays["row_selection"] = np.asarray(data.row_selection)
+    np.savez_compressed(path, **arrays)  # type: ignore
 
 
 def load_sequential_dataset(path: str | Path) -> SequentialDataset:
@@ -339,6 +355,8 @@ def load_sequential_dataset(path: str | Path) -> SequentialDataset:
             ),
             np.array(z["final_scores"], copy=True),
             int(z["max_stones"]), int(z["num_stones_per_side"]),
+            np.array(z["num_thrown"], copy=True) if "num_thrown" in z else None,
+            str(z["row_selection"].item()) if "row_selection" in z else None,
         )
 
 
@@ -545,7 +563,7 @@ def ensure_model_checkpoint_run_dir(run_dir: str | Path) -> Path:
         "input_vector": {
             "shape": ["batch_size", "1 + 6 * num_stones"],
             "representation": "Raw board features are concatenated in the segment order below, then normalized per column using feature_means and feature_stdevs saved in each checkpoint. If a standard deviation is zero, that feature is left unscaled.",
-            "padding_note": "The feature function determines thrown/not_thrown from the input SheetStates array width. If a caller pads SheetStates to num_stones before feature construction (as self-play does), every column is marked thrown and zero coordinates are processed as coordinates.",
+            "padding_note": "Version 2 uses the original thrown count per row when boards are padded. Version 1 used the input SheetStates array width, including any upstream padding.",
             "segments": [
                 {
                     "name": "first_team",
@@ -555,32 +573,32 @@ def ensure_model_checkpoint_run_dir(run_dir: str | Path) -> Path:
                 {
                     "name": "not_thrown",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "1 for a column added by the feature function when extending a narrower SheetStates array to num_stones; otherwise 0.",
+                    "meaning": "1 for a future stone slot; otherwise 0.",
                 },
                 {
                     "name": "thrown",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "1 for each column already present in the input SheetStates array; otherwise 0. This reflects array width, not whether a stone remains in play.",
+                    "meaning": "1 for each stone already thrown, including stones knocked out of play; otherwise 0.",
                 },
                 {
                     "name": "x",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "Stone-slot x coordinates in metres. Columns added by the feature function are 0; upstream padding remains a 0 coordinate.",
+                    "meaning": "Stone-slot x coordinates in metres; 0 for future slots.",
                 },
                 {
                     "name": "y",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "Stone-slot y coordinates in metres. Columns added by the feature function are 0; upstream padding remains a 0 coordinate.",
+                    "meaning": "Stone-slot y coordinates in metres; 0 for future slots.",
                 },
                 {
                     "name": "distance_from_house_center",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "Radial distance from the house center in metres. It is 0 for columns added by the feature function; upstream zero coordinates also have distance 0.",
+                    "meaning": "Radial distance from the house center in metres; 0 for future slots.",
                 },
                 {
                     "name": "in_house",
                     "shape": ["batch_size", "num_stones"],
-                    "meaning": "1 when the column's distance is less than house_outer_circle_radius + stone_radius, otherwise 0. Columns added by the feature function are 0; an upstream zero-coordinate column is evaluated at the house center and is 1.",
+                    "meaning": "1 for a thrown stone within house_outer_circle_radius + stone_radius of the center; otherwise 0.",
                 },
             ],
         },
@@ -1134,7 +1152,7 @@ def train_sequential_models(
                 "label": "Final net score for team 0 after simulated completion of the end.",
                 "throw_search": {
                     "grid_size": [
-                        searcher.num_angles, searcher.num_speeds,
+                        searcher.grid_searcher.num_angles, searcher.grid_searcher.num_speeds,
                     ],
                     "random_throw_count": experiment.random_throw_count,
                     "robust_top_fraction": experiment.robust_top_fraction,
@@ -1155,7 +1173,7 @@ def train_sequential_models(
                 "seed": "model index; batch shuffle uses model index + iteration",
             },
             "grid_size": [
-                searcher.num_angles, searcher.num_speeds
+                searcher.grid_searcher.num_angles, searcher.grid_searcher.num_speeds
             ],
             "random_throw_count": experiment.random_throw_count,
             "robust_top_fraction": experiment.robust_top_fraction,

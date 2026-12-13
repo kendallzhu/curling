@@ -6,7 +6,6 @@ from collections.abc import Callable
 
 import numpy as np
 
-import curling_nn
 import dataset
 import scoring
 import sequential_training as seq
@@ -91,7 +90,7 @@ def model_throw_policy(
         def utility(candidate_states):
             scores = _model_scores(
                 model, normalizer,
-                curling_nn.pad_sheet_states(candidate_states, max_stones), max_stones,
+                candidate_states, max_stones,
             )
             return scores if team == 0 else -scores
 

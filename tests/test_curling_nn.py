@@ -6,6 +6,8 @@ import pytest
 import curling_nn
 import data_generation
 import dataset
+import sequential_training
+import state
 
 
 def test_value_weights_should_round_trip(tmp_path):
@@ -56,7 +58,8 @@ def test_value_weights_should_reject_legacy_feature_width(tmp_path):
         curling_nn.load_v_weights(path)
 
 
-def test_value_weights_should_accept_unversioned_and_reject_unknown_versions(tmp_path):
+@pytest.mark.parametrize("version", [None, 1, 3])
+def test_value_weights_should_reject_incompatible_feature_versions(tmp_path, version):
     neural_network = curling_nn.ValueNetwork(seed=0, num_stones=2)
     normalizer = dataset.Normalizer(
         feature_means=np.zeros(curling_nn.value_feature_width(2)),
@@ -69,17 +72,14 @@ def test_value_weights_should_accept_unversioned_and_reject_unknown_versions(tmp
             name: np.array(data[name], copy=True) for name in data.files
         }
 
-    arrays.pop("value_feature_format_version")
+    if version is None:
+        arrays.pop("value_feature_format_version")
+    else:
+        arrays["value_feature_format_version"] = np.asarray(version)
     np.savez(path, **arrays)
-    loaded_network, _ = curling_nn.load_v_weights(path)
-    assert loaded_network.num_stones == 2
-
-    arrays["value_feature_format_version"] = np.asarray(
-        curling_nn.VALUE_FEATURE_FORMAT_VERSION + 1
-    )
-    np.savez(path, **arrays)
-    with pytest.raises(ValueError, match="unsupported value feature format version"):
-        curling_nn.load_v_weights(path)
+    for load in (curling_nn.load_v_weights, sequential_training.load_model):
+        with pytest.raises(ValueError, match="feature format version"):
+            load(path)
 
 
 def test_value_network_should_accept_padded_features():
@@ -119,6 +119,22 @@ def test_padded_value_features_should_support_variable_board_turns():
     np.testing.assert_array_equal(features[0][0, 1:4], [0, 0, 0])
     np.testing.assert_array_equal(features[0][0, 11:18], np.ones(7))
     np.testing.assert_array_equal(features[0][0, 18:21], np.zeros(3))
+
+
+def test_padded_boards_use_per_row_throw_counts_even_for_knocked_out_stones():
+    board = state.SheetStates(
+        first_team=np.zeros(2, dtype=int),
+        x=np.array([[38., 0., 0., 0.], [38., 0., 0., 0.]]),
+        y=np.array([[2.5, 0., 0., 0.], [2.5, 0., 0., 0.]]),
+        velocities=state.Velocities(np.zeros((2, 4)), np.zeros((2, 4))),
+        rotation_directions=np.zeros((2, 4), dtype=int),
+    )
+    raw = curling_nn.raw_padded_sheet_state_features(board, 4, np.array([2, 1]))
+    np.testing.assert_array_equal(raw[:, 5:9], [[1, 1, 0, 0], [1, 0, 0, 0]])
+    np.testing.assert_array_equal(raw[:, 1:5], [[0, 0, 1, 1], [0, 1, 1, 1]])
+    assert raw[0, 18] > 0
+    assert raw[1, 18] == 0
+    np.testing.assert_array_equal(raw[:, 21:25], [[1, 0, 0, 0], [1, 0, 0, 0]])
 
 
 def test_score_match_dataset_should_encode_one_hot_answers_over_possible_scores():

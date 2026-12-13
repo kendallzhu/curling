@@ -298,11 +298,8 @@ def compute_possible_throw_scores(
         # an exact score, matching the bot's value-based search behavior.
         expected_final = immediate.copy()
     else:
-        padded = curling_nn.pad_sheet_states(
-            settled_states, value_network.num_stones
-        )
         features = curling_nn.ValueInputFeatures.create_of_sheet_states(
-            padded, normalizer, value_network.num_stones
+            settled_states, normalizer, value_network.num_stones
         )
         network_output = value_network.run(features[:, :, None])
         red_minus_yellow = value_network.expected_score(network_output)
@@ -463,7 +460,13 @@ def select_throw_at(scores: PossibleThrowScores, position):
     return None
 
 
-def step_throw_on_grid(scores, angle_deg, speed, turn, key):
+def step_throw_on_grid(
+    scores: "PossibleThrowScores",
+    angle_deg: float,
+    speed: float,
+    turn: int,
+    key: int,
+) -> tuple[float, float, int] | None:
     """Move one grid cell from the nearest current point, clamping at edges."""
     if key == pygame.K_SPACE:
         next_turn = -turn if turn in TURNS else 1
@@ -541,6 +544,7 @@ def render_possible_throw_surface(
         )
 
         if mode_scores is not None:
+            assert scores is not None
             matrix = mode_scores[direction_index]
             grid_size = len(scores.angles_deg)
             for angle_index in range(grid_size):
@@ -780,13 +784,20 @@ class PossibleThrowsWindow:
             self._render_key = None
         return selection
 
-    def handle_navigation_key(self, key, current_selection, *, now):
+    def handle_navigation_key(
+        self,
+        key: int,
+        current_selection: tuple[float, float, int],
+        *,
+        now: float,
+    ) -> tuple[float, float, int] | None:
         if key == pygame.K_SPACE:
-            if self.space_down:
+            if self.space_down or self.scores is None:
                 return None
             self.space_down = True
+            angle_deg, speed, turn = current_selection
             return step_throw_on_grid(
-                self.scores, *current_selection, pygame.K_SPACE
+                self.scores, angle_deg, speed, turn, pygame.K_SPACE
             )
         if key not in ARROW_KEYS or self.scores is None:
             return None
@@ -794,7 +805,8 @@ class PossibleThrowsWindow:
             return None
         self.held_arrow_key = key
         self.next_arrow_repeat_at = now + ARROW_REPEAT_SECONDS
-        return step_throw_on_grid(self.scores, *current_selection, key)
+        angle_deg, speed, turn = current_selection
+        return step_throw_on_grid(self.scores, angle_deg, speed, turn, key)
 
     def release_navigation_key(self, key):
         if key == pygame.K_SPACE:
@@ -806,7 +818,7 @@ class PossibleThrowsWindow:
         self.held_arrow_key = None
         self.next_arrow_repeat_at = None
 
-    def repeat_arrow_if_due(self, current_selection, *, now):
+    def repeat_arrow_if_due(self, current_selection: tuple[float, float, int], *, now: float):
         if (
             self.held_arrow_key is None
             or self.next_arrow_repeat_at is None
@@ -816,8 +828,9 @@ class PossibleThrowsWindow:
         self.next_arrow_repeat_at = now + ARROW_REPEAT_SECONDS
         if self.scores is None:
             return None
+        angle_deg, speed, turn = current_selection
         return step_throw_on_grid(
-            self.scores, *current_selection, self.held_arrow_key
+            self.scores, angle_deg, speed, turn, self.held_arrow_key
         )
 
     def present(self, *, angle_deg, speed, turn):
@@ -835,7 +848,7 @@ class PossibleThrowsWindow:
             self.texture.update(self.surface)
             self._render_key = render_key
         self.renderer.clear()
-        self.texture.draw(dstrect=pygame.Rect((0, 0), self.window.size))
+        self.texture.draw(dstrect=pygame.Rect((0, 0), tuple(self.window.size)))
         self.renderer.present()
 
     def close(self):

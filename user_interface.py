@@ -11,6 +11,7 @@ from constants import (
     demo_start_turn,
     SHEET_W_M,
     SHEET_H_M,
+    NOT_IN_PLAY_X,
     STONE_RADIUS_M,
     ROTATION_RATE,
     min_release_angle,
@@ -208,6 +209,8 @@ def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) ->
         r = max(2, int(STONE_RADIUS_M * scale))
         for stone in state.stones:
             x, y, d, team = stone.x, stone.y, stone.rotation_direction, stone.team
+            if x == NOT_IN_PLAY_X:
+                continue
             assert team == 0 or team == 1
             color = TEAM_0_COLOR if team == 0 else TEAM_1_COLOR
             if x_offset_m <= x <= x_offset_m + half_w:

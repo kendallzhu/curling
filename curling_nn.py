@@ -11,7 +11,7 @@ import state
 from constants import house_outer_circle_radius, STONE_RADIUS_M
 
 
-VALUE_FEATURE_FORMAT_VERSION = 1
+VALUE_FEATURE_FORMAT_VERSION = 2
 
 
 def value_feature_width(max_stones: int) -> int:
@@ -22,19 +22,23 @@ def value_feature_width(max_stones: int) -> int:
 def validate_value_checkpoint_format(data) -> int:
     """Validate a value checkpoint and return its padded stone-slot count."""
     num_stones = int(data["num_stones"])
-    if "value_feature_format_version" in data:
-        version = int(data["value_feature_format_version"])
-        if version != VALUE_FEATURE_FORMAT_VERSION:
-            raise ValueError(
-                f"unsupported value feature format version {version}; "
-                f"expected {VALUE_FEATURE_FORMAT_VERSION}"
-            )
     input_width = int(data["w0"].shape[1])
     expected_input_width = value_feature_width(num_stones)
     if input_width != expected_input_width:
         raise ValueError(
             f"incompatible value checkpoint: expected {expected_input_width} "
             f"padded value features, found {input_width}"
+        )
+    if "value_feature_format_version" not in data:
+        raise ValueError(
+            "incompatible value checkpoint: missing feature format version; "
+            "train a new model with corrected thrown-stone flags"
+        )
+    version = int(data["value_feature_format_version"])
+    if version != VALUE_FEATURE_FORMAT_VERSION:
+        raise ValueError(
+            f"unsupported value feature format version {version}; "
+            f"expected {VALUE_FEATURE_FORMAT_VERSION}; train a new model"
         )
     return num_stones
 
@@ -63,25 +67,41 @@ def pad_sheet_states(sheet_states: state.SheetStates, max_stones: int) -> state.
 
 
 def raw_padded_sheet_state_features(
-    sheet_states: state.SheetStates, max_stones: int
+    sheet_states: state.SheetStates, max_stones: int,
+    num_thrown: np.ndarray | None = None,
 ) -> np.ndarray:
     """Encode variable-length boards in the fixed-width self-play format."""
     n_sims, n_stones = sheet_states.x.shape
     if n_stones > max_stones:
         raise ValueError(f"state has {n_stones} stones, maximum is {max_stones}")
+    if num_thrown is None:
+        num_thrown = np.full(n_sims, n_stones, dtype=int)
+    else:
+        num_thrown = np.asarray(num_thrown)
+        if (
+            num_thrown.shape != (n_sims,)
+            or not np.issubdtype(num_thrown.dtype, np.integer)
+            or np.any(num_thrown < 0)
+            or np.any(num_thrown > n_stones)
+        ):
+            raise ValueError("num_thrown must contain a valid stone count for each row")
+    assert num_thrown is not None
+    present = np.arange(max_stones)[None, :] < num_thrown[:, None]
     x = np.zeros((n_sims, max_stones), dtype=float)
     y = np.zeros_like(x)
     distance = np.zeros_like(x)
     in_house = np.zeros_like(x)
-    x[:, :n_stones] = sheet_states.x
-    y[:, :n_stones] = sheet_states.y
+    x[:, :n_stones] = np.where(present[:, :n_stones], sheet_states.x, 0)
+    y[:, :n_stones] = np.where(present[:, :n_stones], sheet_states.y, 0)
     if n_stones:
-        distance[:, :n_stones] = sheet_states.distance_from_center_of_house()
-        in_house[:, :n_stones] = (
-            distance[:, :n_stones] < house_outer_circle_radius + STONE_RADIUS_M
+        distance[:, :n_stones] = np.where(
+            present[:, :n_stones], sheet_states.distance_from_center_of_house(), 0
         )
-    thrown = np.zeros_like(x)
-    thrown[:, :n_stones] = 1.0
+        in_house[:, :n_stones] = (
+            present[:, :n_stones]
+            & (distance[:, :n_stones] < house_outer_circle_radius + STONE_RADIUS_M)
+        )
+    thrown = present.astype(float)
     not_thrown = 1.0 - thrown
     return np.concatenate(
         [sheet_states.first_team[:, None], not_thrown, thrown, x, y, distance, in_house],
@@ -250,7 +270,7 @@ class ValueNetwork(ScoreNetwork):
 
 def _write_score_weights(
     path: str | Path,
-    neural_network: ScoreNetwork,
+    neural_network: ValueNetwork,
     normalizer: dataset.Normalizer,
 ) -> None:
     path = Path(path)

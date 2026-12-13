@@ -153,7 +153,7 @@ def generate_throw_number_evaluation_data(
 
     def demo_teams(sheet_states):
         teams = np.asarray([
-            state.take_sheet_states(sheet_states, [i]).team_with_fewer_stones()[0]
+            state.take_sheet_states(sheet_states, np.array([i])).team_with_fewer_stones()[0]
             for i in range(sheet_states.x.shape[0])
         ])
         if not np.array_equal(teams, sheet_states.next_team_to_play()):
@@ -193,6 +193,8 @@ def generate_throw_number_evaluation_data(
         return selected
 
     perturbations = bot.DEFAULT_THROW_PERTURBATIONS
+    speed_offsets = perturbations.speed_offsets
+    assert speed_offsets is not None
     perturbation_weights = np.asarray(perturbations.probabilities)
 
     for throw_number in range(start_turn + 1, max_stones):
@@ -206,7 +208,7 @@ def generate_throw_number_evaluation_data(
             ]),
             speed=np.concatenate([
                 selected_throws.speed + offset
-                for offset in perturbations.speed_offsets
+                for offset in speed_offsets
             ]),
             turn=np.tile(selected_throws.turn, num_outcomes),
             team=np.tile(selected_throws.team, num_outcomes),
@@ -216,9 +218,8 @@ def generate_throw_number_evaluation_data(
         )
         if outcome_states.x.shape[1] >= max_stones:
             raise ValueError("cannot forecast from a game-ending throw")
-        padded_outcomes = curling_nn.pad_sheet_states(outcome_states, max_stones)
         raw_outcomes = curling_nn.ValueInputFeatures.raw_of_sheet_states(
-            padded_outcomes, max_stones
+            outcome_states, max_stones
         )
         raw_outcomes = raw_outcomes.reshape(num_outcomes, num_games, -1)
         raw_features_by_throw[throw_number] = (
@@ -231,10 +232,9 @@ def generate_throw_number_evaluation_data(
 
     # The model does not forecast after the tenth stone; evaluate throw 10
     # from the nine-stone board immediately before the final throw.
-    padded_final_start = curling_nn.pad_sheet_states(current_states, max_stones)
     raw_features_by_throw[max_stones] = (
         curling_nn.ValueInputFeatures.raw_of_sheet_states(
-            padded_final_start, max_stones
+            current_states, max_stones
         )[:, None, :],
         np.asarray([1.0]),
     )

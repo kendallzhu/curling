@@ -1,5 +1,7 @@
 import numpy as np
+import pytest
 from dataclasses import replace
+import json
 
 import self_play_training as sp
 import sequential_training as seq
@@ -12,7 +14,7 @@ CONFIG = sp.SelfPlayConfig(
     grid_size=(2, 2),
     hidden_layer_size=4,
 )
-BOARDS_PER_GAME = CONFIG.max_stones - CONFIG.start_turn
+BOARDS_PER_GAME = CONFIG.max_stones - CONFIG.start_turn - 1
 ROWS_PER_ITERATION = BOARDS_PER_GAME * CONFIG.num_states
 
 
@@ -27,7 +29,7 @@ def _untrained_model():
     return model, seq.dataset.Normalizer(np.zeros(width), np.ones(width))
 
 
-def test_generate_self_play_batch_should_create_one_row_per_pre_final_throw_board():
+def test_generate_self_play_batch_should_keep_each_model_afterstate():
     model, normalizer = _untrained_model()
 
     data = sp.generate_self_play_batch(
@@ -37,10 +39,13 @@ def test_generate_self_play_batch_should_create_one_row_per_pre_final_throw_boar
     assert data.sheet_states.x.shape == (ROWS_PER_ITERATION, CONFIG.max_stones)
     assert data.final_scores.shape == (ROWS_PER_ITERATION,)
     assert np.all(np.abs(data.final_scores) <= CONFIG.num_stones_per_side)
+    np.testing.assert_array_equal(data.num_thrown, [9, 9])
+    raw = data.training_data().raw_inputs
+    np.testing.assert_array_equal(raw[:, 11:21].sum(axis=1), data.num_thrown)
 
 
 def test_generate_training_batch_should_return_expected_rows_and_scores():
-    config = replace(CONFIG, num_states=10)
+    config = replace(CONFIG, num_states=10, model_vs_greedy_game_fraction=0)
     model, normalizer = _untrained_model()
 
     data = sp.generate_training_batch(
@@ -64,11 +69,14 @@ def test_generate_training_batch_should_split_games_by_opponent(monkeypatch):
     )
     model, normalizer = _untrained_model()
     games = {}
+    rows = {}
     real_batch = sp.generate_model_vs_greedy_batch
 
     def spy(*args, opponent, num_games, **kwargs):
         games[opponent] = num_games
-        return real_batch(*args, opponent=opponent, num_games=num_games, **kwargs)
+        batch = real_batch(*args, opponent=opponent, num_games=num_games, **kwargs)
+        rows[opponent] = batch.final_scores.size
+        return batch
 
     monkeypatch.setattr(sp, "generate_model_vs_greedy_batch", spy)
 
@@ -77,7 +85,56 @@ def test_generate_training_batch_should_split_games_by_opponent(monkeypatch):
     )
 
     assert games == {"safe_greedy": 3, "greedy": 1}
-    assert data.final_scores.shape == (config.num_states * BOARDS_PER_GAME,)
+    assert data.final_scores.shape == (6 * BOARDS_PER_GAME + sum(rows.values()),)
+
+
+@pytest.mark.parametrize("opponent", ["safe_greedy", "greedy"])
+def test_model_vs_greedy_keeps_only_model_afterstates_for_both_seats(opponent):
+    config = replace(CONFIG, start_turn=6)
+    model, normalizer = _untrained_model()
+
+    data = sp.generate_model_vs_greedy_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(4),
+        num_games=2, opponent=opponent,
+    )
+
+    np.testing.assert_array_equal(data.num_thrown, [7, 9, 8])
+    assert data.final_scores[0] == data.final_scores[1]
+    assert data.row_selection == "model_afterstates_v1"
+
+
+def test_self_play_keeps_afterstates_for_both_teams():
+    config = replace(CONFIG, start_turn=6)
+    model, normalizer = _untrained_model()
+
+    data = sp.generate_self_play_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(4)
+    )
+
+    np.testing.assert_array_equal(data.num_thrown, [7, 7, 8, 8, 9, 9])
+    np.testing.assert_array_equal(data.final_scores[:2], data.final_scores[2:4])
+    np.testing.assert_array_equal(data.final_scores[:2], data.final_scores[4:6])
+
+
+def test_model_vs_greedy_can_have_no_model_throws_for_one_seat():
+    model, normalizer = _untrained_model()
+
+    data = sp.generate_model_vs_greedy_batch(
+        model, normalizer, config=CONFIG, rng=np.random.default_rng(4),
+        num_games=2,
+    )
+
+    np.testing.assert_array_equal(data.num_thrown, [9])
+
+
+def test_no_model_throws_raises_clear_error():
+    config = replace(CONFIG, start_turn=9, model_vs_greedy_game_fraction=0)
+    model, normalizer = _untrained_model()
+
+    with pytest.raises(ValueError, match="No model throws"):
+        sp.generate_training_batch(
+            model, normalizer, config=config, rng=np.random.default_rng(0)
+        )
 
 
 def test_run_self_play_without_initial_dataset_should_train_on_new_rows_only(tmp_path):
@@ -95,3 +152,113 @@ def test_run_self_play_without_initial_dataset_should_train_on_new_rows_only(tmp
 
     assert results[1]["training_rows"] == ROWS_PER_ITERATION
     assert results[2]["training_rows"] >= ROWS_PER_ITERATION
+    saved = seq.load_sequential_dataset(tmp_path / "data" / "X_2.npz")
+    assert saved.num_thrown is not None
+    np.testing.assert_array_equal(
+        saved.training_data().raw_inputs[:, 11:21].sum(axis=1), saved.num_thrown
+    )
+    seq.load_model(tmp_path / "data" / "m_2.npz")
+    resumed = sp.run_self_play(
+        config=replace(config, num_iterations=3),
+        artifact_dir=tmp_path / "data",
+        initial_model_path=model_path,
+        initial_dataset_path=None,
+        resume_from=2,
+    )
+    assert resumed[3]["training_rows"] >= ROWS_PER_ITERATION
+
+
+def test_model_vs_safe_greedy_training_and_resume(tmp_path):
+    config = replace(
+        CONFIG, start_turn=6, num_iterations=1, training_iterations=1,
+        model_vs_greedy_game_fraction=1.0,
+    )
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "initial.npz"
+    seq.write_model(model_path, model, normalizer)
+    artifact_dir = tmp_path / "data"
+    weights_dir = tmp_path / "weights"
+
+    result = sp.run_self_play(
+        config=config, artifact_dir=artifact_dir, initial_model_path=model_path,
+        initial_dataset_path=None, weights_dir=weights_dir,
+    )
+    assert result[1]["new_rows"] == 3
+    saved = seq.load_sequential_dataset(artifact_dir / "X_1.npz")
+    assert saved.row_selection == "model_afterstates_v1"
+    metadata = json.loads((weights_dir / "run_config.json").read_text())
+    assert metadata["training_data_generation"]["row_selection"] == saved.row_selection
+
+    resumed = sp.run_self_play(
+        config=replace(config, num_iterations=2), artifact_dir=artifact_dir,
+        initial_model_path=model_path, initial_dataset_path=None,
+        weights_dir=weights_dir, resume_from=1,
+    )
+    assert resumed[2]["new_rows"] == 3
+
+
+def test_run_self_play_rejects_old_padded_dataset_without_turns(tmp_path):
+    config = replace(CONFIG, num_iterations=1, training_iterations=1)
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "model.npz"
+    seq.write_model(model_path, model, normalizer)
+    old_data = seq.SequentialDataset(
+        sp._pad_states(seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=8, num_sims=1, rng=np.random.default_rng(0)
+        ), 10),
+        np.array([0]), 10, 5,
+    )
+    dataset_path = tmp_path / "old.npz"
+    seq.write_sequential_dataset(dataset_path, old_data)
+    with pytest.raises(ValueError, match="no per-row thrown counts"):
+        sp.run_self_play(
+            config=config, artifact_dir=tmp_path / "data",
+            initial_model_path=model_path, initial_dataset_path=dataset_path,
+        )
+
+
+def test_run_self_play_preserves_initial_sequential_dataset_turn(tmp_path):
+    config = replace(CONFIG, num_iterations=1, training_iterations=1, halflife=1e12)
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "model.npz"
+    seq.write_model(model_path, model, normalizer)
+    initial = seq.SequentialDataset(
+        seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=7, num_sims=1, rng=np.random.default_rng(0)
+        ),
+        np.array([0]), 10, 5,
+        row_selection="model_afterstates_v1",
+    )
+    initial_path = tmp_path / "initial.npz"
+    seq.write_sequential_dataset(initial_path, initial)
+    sp.run_self_play(
+        config=config, artifact_dir=tmp_path / "data",
+        initial_model_path=model_path, initial_dataset_path=initial_path,
+    )
+    combined = seq.load_sequential_dataset(tmp_path / "data" / "X_1.npz")
+    assert 7 in combined.thrown_counts()
+    raw = combined.training_data().raw_inputs
+    np.testing.assert_array_equal(raw[:, 11:21].sum(axis=1), combined.num_thrown)
+
+
+def test_run_self_play_rejects_replay_without_model_afterstate_marker(tmp_path):
+    config = replace(CONFIG, num_iterations=2, training_iterations=1)
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "model.npz"
+    seq.write_model(model_path, model, normalizer)
+    artifact_dir = tmp_path / "data"
+    artifact_dir.mkdir()
+    seq.write_model(artifact_dir / "m_1.npz", model, normalizer)
+    old_data = seq.SequentialDataset(
+        seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=8, num_sims=1, rng=np.random.default_rng(0)
+        ),
+        np.array([0]), 10, 5,
+    )
+    seq.write_sequential_dataset(artifact_dir / "X_1.npz", old_data)
+
+    with pytest.raises(ValueError, match="does not identify model-after-throw rows"):
+        sp.run_self_play(
+            config=config, artifact_dir=artifact_dir,
+            initial_model_path=model_path, initial_dataset_path=None, resume_from=1,
+        )
