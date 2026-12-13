@@ -45,6 +45,26 @@ def test_angle_control_changes_release_position():
     assert np.isclose(ui_state.to_next_throw(0).y_val, 2.5 + 9 * np.tan(np.deg2rad(2)))
 
 
+def test_spin_button_edge_does_not_drag_angle_slider():
+    pygame.font.init()
+    screen = pygame.Surface((1200, 600))
+    ui_state = user_interface.UIState(angle_val=-4.0)
+    score = (0, 0)
+    turn_rect = user_interface.draw_panel(
+        screen, ui_state.angle_val, ui_state.speed_val, ui_state.turn_val, score,
+    )[-1]
+    event = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN, pos=(turn_rect.right - 1, turn_rect.centery)
+    )
+
+    ui_state, _ = user_interface.handle_mouse_input(
+        event, screen, ui_state, score, empty_board(1)
+    )
+
+    assert ui_state.turn_val == -1
+    assert not ui_state.dragging_angle
+
+
 def test_apply_throw_should_retain_perturbation_offset_and_chance(monkeypatch):
     throw = Throw(angle_deg=0.0, speed=2.0, turn=0, team=0)
     released_throw = Throw(angle_deg=0.2, speed=2.0, turn=0, team=0)

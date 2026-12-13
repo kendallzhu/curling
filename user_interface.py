@@ -404,13 +404,11 @@ def draw_panel(
 
     font = pygame.font.SysFont(None, 24)
 
-    # Add Stone button
+    # Throw button
     btn_rect = pygame.Rect(20, panel_y + 20, 95, 40)
     pygame.draw.rect(surface, (80, 160, 80), btn_rect, border_radius=6)
-    surface.blit(
-        font.render("Add Stone", True, (255, 255, 255)),
-        (btn_rect.x + 8, btn_rect.y + 10),
-    )
+    throw_label = font.render("Throw", True, (255, 255, 255))
+    surface.blit(throw_label, throw_label.get_rect(center=btn_rect.center))
 
     # Greedy button
     bot_btn_rect = pygame.Rect(125, panel_y + 20, 100, 40)
@@ -440,8 +438,8 @@ def draw_panel(
     )
 
     # Turn toggle
-    turn_x = 410
-    turn_rect = pygame.Rect(turn_x, panel_y + 20, 85, 40)
+    turn_x = 404
+    turn_rect = pygame.Rect(turn_x, panel_y + 20, 95, 40)
     pygame.draw.rect(surface, TURN_COLOURS[turn_val], turn_rect, border_radius=6)
     surface.blit(
         font.render(TURN_LABELS[turn_val], True, (255, 255, 255)),
