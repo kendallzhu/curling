@@ -14,7 +14,14 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import pygame
 
+import curling_nn
 from constants import ui_sim_index
+from possible_throws import (
+    IMMEDIATE_MODE,
+    VALUE_MODE,
+    compute_possible_throw_scores,
+    render_possible_throw_surface,
+)
 from scoring import get_score
 from state import Throw, empty_board
 from throw_projection import run_throw_projection
@@ -76,7 +83,7 @@ def main():
             projection=projection,
         )
         ui_state = UIState(
-            angle_val=throw.angle_deg,
+            angle_val=-throw.angle_deg,
             speed_val=throw.speed,
             turn_val=throw.turn,
             throw_projection=projection,
@@ -98,6 +105,31 @@ def main():
             f"{image_path}: {len(projection.paths)} stone paths, "
             f"{len(projection.collisions)} collision markers"
         )
+
+    heatmap_states = guard_sheet_states()
+    heatmap_team = int(
+        heatmap_states.team_with_fewer_stones()[ui_sim_index]
+    )
+    value_network, normalizer = curling_nn.load_v_weights(
+        "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_60.npz"
+    )
+    heatmap_scores = compute_possible_throw_scores(
+        heatmap_states, heatmap_team, value_network, normalizer
+    )
+    for mode, filename in (
+        (VALUE_MODE, "possible_throws_value_network.png"),
+        (IMMEDIATE_MODE, "possible_throws_immediate_score.png"),
+    ):
+        image_path = args.output_dir / filename
+        surface = render_possible_throw_surface(
+            heatmap_scores,
+            mode=mode,
+            angle_deg=0.0,
+            speed=2.25,
+            turn=1,
+        )
+        pygame.image.save(surface, image_path)
+        print(f"{image_path}: {mode} throw heatmaps")
     pygame.quit()
 
 

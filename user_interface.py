@@ -1,7 +1,8 @@
+import copy
 import math
 import numpy as np
 import pygame
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from constants import (
     starting_release_point,
@@ -21,6 +22,7 @@ from state import (
     Throw,
     StoneState,
     SheetState,
+    SheetStates,
     empty_board,
     add_new_stone,
 )
@@ -32,6 +34,14 @@ SLIDER_BAR_OFFSET = 5
 KNOB_CLICK_RADIUS = 12
 TEAM_0_COLOR = (200, 50, 50) # Red
 TEAM_1_COLOR = (200, 200, 20) # Yellow
+TIED_SCORE_COLOR = (190, 185, 110)
+
+
+def _score_probability_bar_color(score_value, throwing_team):
+    if score_value == 0:
+        return TIED_SCORE_COLOR
+    winning_team = throwing_team if score_value > 0 else 1 - throwing_team
+    return TEAM_0_COLOR if winning_team == 0 else TEAM_1_COLOR
 
 TURN_LABELS = {1: "Clockwise", -1: "Counter", 0: "No Spin"}
 TURN_COLOURS = {1: (160, 80, 80), -1: (80, 80, 160), 0: (80, 80, 80)}
@@ -88,14 +98,16 @@ class UIState:
     bot_v_score_probabilities: np.ndarray | None = None
     bot_v_score_team: int | None = None
     bot_suggestions_stale: bool = False
+    auto_throw: bool = False
     last_perturbation_offset_deg: float | None = None
     last_perturbation_speed_offset: float = 0.0
     last_perturbation_probability: float | None = None
     throw_projection: object | None = None
+    undo_history: list[tuple[SheetStates, Throw]] = field(default_factory=list)
 
     def to_next_throw(self, team: int) -> Throw:
         return Throw(
-            angle_deg=self.angle_val,
+            angle_deg=-self.angle_val,
             speed=self.speed_val,
             turn=self.turn_val,
             team=team,
@@ -257,6 +269,28 @@ def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) ->
     draw_half(SHEET_W_M / 2, half_h)
 
 
+def screen_to_sheet_coordinates(surface, position):
+    """Map a visible point on either rendered sheet half into sheet meters."""
+    sw, sh = surface.get_size()
+    mx, my = position
+    if my >= sh - PANEL_H:
+        return None
+    half_h = sh // 2
+    scale = min(sw / (SHEET_W_M / 2), half_h / SHEET_H_M)
+    half_width_px = int((SHEET_W_M / 2) * scale)
+    sheet_height_px = int(SHEET_H_M * scale)
+    ox = (sw - half_width_px) // 2
+
+    for x_offset_m, oy in ((0.0, 0), (SHEET_W_M / 2, half_h)):
+        sheet_rect = pygame.Rect(ox, oy, half_width_px, sheet_height_px)
+        if sheet_rect.collidepoint(position):
+            return (
+                x_offset_m + (mx - ox) / scale,
+                (my - oy) / scale,
+            )
+    return None
+
+
 def render_add_stone_preview(
     surface,
     throw: Throw,
@@ -354,6 +388,33 @@ def get_preset_button_rects():
 
 def get_new_nn_board_button_rect():
     return pygame.Rect(245, 20, 175, 40)
+
+
+def get_undo_button_rect(surface):
+    return pygame.Rect(815, surface.get_height() - PANEL_H + 20, 75, 40)
+
+
+def get_auto_throw_button_rect(surface):
+    return pygame.Rect(895, surface.get_height() - PANEL_H + 20, 75, 40)
+
+
+def draw_undo_button(surface, enabled: bool) -> None:
+    rect = get_undo_button_rect(surface)
+    color = (145, 75, 75) if enabled else (75, 75, 75)
+    text_color = (255, 255, 255) if enabled else (155, 155, 155)
+    pygame.draw.rect(surface, color, rect, border_radius=6)
+    font = pygame.font.SysFont(None, 24)
+    surface.blit(font.render("Undo", True, text_color), (rect.x + 18, rect.y + 10))
+
+
+def draw_auto_throw_button(surface, enabled: bool) -> None:
+    rect = get_auto_throw_button_rect(surface)
+    color = (70, 145, 75) if enabled else (75, 75, 75)
+    pygame.draw.rect(surface, color, rect, border_radius=6)
+    font = pygame.font.SysFont(None, 17)
+    label = "Auto ON" if enabled else "Auto OFF"
+    text = font.render(label, True, (255, 255, 255))
+    surface.blit(text, text.get_rect(center=rect.center))
 
 
 def render_preset_buttons(surface):
@@ -485,9 +546,8 @@ def draw_panel(
     # Score display
     s0, s1 = int(score[0]), int(score[1])
     score_text = font.render(f"Red  {s0}  —  {s1}  Yellow", True, (220, 220, 220))
-    surface.blit(score_text, (sw - 260, panel_y + 28))
-
-    score_x = sw - 260
+    score_x = sw - 210
+    surface.blit(score_text, (score_x, panel_y + 28))
     red_cx = score_x + font.size("Red")[0] // 2
     yellow_cx = (
         score_x
@@ -535,22 +595,10 @@ def draw_panel(
                 width=1,
                 border_radius=8,
             )
-            title_font = pygame.font.SysFont(None, 20)
-            subtitle_font = pygame.font.SysFont(None, 17)
             chart_font = pygame.font.SysFont(None, 16)
-            title = title_font.render(
-                "Bot NN final-score probabilities", True, (220, 220, 220)
-            )
-            chart.blit(title, (12, 8))
-            subtitle = subtitle_font.render(
-                "Perturbation-weighted; throwing-team perspective",
-                True,
-                (185, 190, 200),
-            )
-            chart.blit(subtitle, (12, 28))
 
             baseline_y = chart_height - 37
-            max_bar_height = 76
+            max_bar_height = 108
             max_probability = max(float(np.max(probabilities)), 1e-12)
             chart_left = 12
             chart_inner_width = chart_width - 24
@@ -566,12 +614,8 @@ def draw_panel(
                     chart_left + index * slot_width + (slot_width - bar_width) / 2
                 )
                 bar_y = baseline_y - bar_height
-                color = (
-                    (100, 190, 125)
-                    if score_value > 0
-                    else (205, 105, 105)
-                    if score_value < 0
-                    else (190, 185, 110)
+                color = _score_probability_bar_color(
+                    score_value, bot_v_score_team
                 )
                 pygame.draw.rect(chart, color, (bar_x, bar_y, bar_width, bar_height))
                 probability_label = chart_font.render(
@@ -617,7 +661,7 @@ def render_ui(
         ui_state.last_perturbation_speed_offset,
     )
     render_preset_buttons(surface)
-    return draw_panel(
+    panel_geometry = draw_panel(
         surface,
         ui_state.angle_val,
         ui_state.speed_val,
@@ -631,10 +675,14 @@ def render_ui(
         ui_state.bot_v_score_team,
         bot_throw_safe=ui_state.bot_throw_safe,
     )
+    draw_undo_button(surface, bool(ui_state.undo_history))
+    draw_auto_throw_button(surface, ui_state.auto_throw)
+    return panel_geometry
 
 
 def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_controls=False):
     released_throw = perturb_throw(throw)
+    ui_state.undo_history.append((copy.deepcopy(sheet_states), released_throw))
     angle_offset = released_throw.angle_deg - throw.angle_deg
     speed_offset = released_throw.speed - throw.speed
     ui_state.last_perturbation_offset_deg = angle_offset
@@ -649,10 +697,22 @@ def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_contro
         )
     next_sheet_states = add_new_stone(sheet_states, released_throw)
     if update_controls:
-        ui_state.angle_val = released_throw.angle_deg
+        ui_state.angle_val = -released_throw.angle_deg
         ui_state.speed_val = released_throw.speed
         ui_state.turn_val = released_throw.turn
     return next_sheet_states
+
+
+def _select_bot_throw(ui_state: UIState, sheet_states, throw: Throw):
+    ui_state.angle_val = -throw.angle_deg
+    ui_state.speed_val = throw.speed
+    ui_state.turn_val = throw.turn
+    ui_state.last_perturbation_offset_deg = None
+    ui_state.last_perturbation_speed_offset = 0.0
+    ui_state.last_perturbation_probability = None
+    if ui_state.auto_throw:
+        return _apply_throw(ui_state, sheet_states, throw, update_controls=True)
+    return sheet_states
 
 
 def handle_mouse_input(
@@ -690,6 +750,7 @@ def handle_mouse_input(
             bot_v_score_team=ui_state.bot_v_score_team,
             bot_throw_safe=ui_state.bot_throw_safe,
         )
+        undo_rect = get_undo_button_rect(screen)
 
         angle_knob_x = int(
             ax
@@ -707,27 +768,44 @@ def handle_mouse_input(
             next_sheet_states = _apply_throw(ui_state, next_sheet_states, throw)
         elif bot_btn_rect.collidepoint(mx, my) and ui_state.bot_throw:
             if not current_sheet_states.is_any_stone_moving():
-                next_sheet_states = _apply_throw(
-                    ui_state, next_sheet_states, ui_state.bot_throw, update_controls=True
+                next_sheet_states = _select_bot_throw(
+                    ui_state, next_sheet_states, ui_state.bot_throw
                 )
         elif bot_safe_btn_rect.collidepoint(mx, my) and ui_state.bot_throw_safe:
             if not current_sheet_states.is_any_stone_moving():
-                next_sheet_states = _apply_throw(
-                    ui_state, next_sheet_states, ui_state.bot_throw_safe, update_controls=True
+                next_sheet_states = _select_bot_throw(
+                    ui_state, next_sheet_states, ui_state.bot_throw_safe
                 )
         elif bot_v_btn_rect.collidepoint(mx, my) and ui_state.bot_throw_v:
             if not current_sheet_states.is_any_stone_moving():
-                next_sheet_states = _apply_throw(
-                    ui_state, next_sheet_states, ui_state.bot_throw_v, update_controls=True
+                next_sheet_states = _select_bot_throw(
+                    ui_state, next_sheet_states, ui_state.bot_throw_v
                 )
+        elif get_auto_throw_button_rect(screen).collidepoint(mx, my):
+            ui_state.auto_throw = not ui_state.auto_throw
+        elif undo_rect.collidepoint(mx, my):
+            if ui_state.undo_history:
+                next_sheet_states, undone_throw = ui_state.undo_history.pop()
+                ui_state.angle_val = -undone_throw.angle_deg
+                ui_state.speed_val = undone_throw.speed
+                ui_state.turn_val = undone_throw.turn
+                ui_state.bot_throw = None
+                ui_state.bot_throw_safe = None
+                ui_state.bot_throw_v = None
+                ui_state.bot_v_score_probabilities = None
+                ui_state.bot_v_score_team = None
+                ui_state.bot_suggestions_stale = True
         elif empty_rect.collidepoint(mx, my):
             # Clear sheet
             next_sheet_states = empty_board(current_sheet_states.x.shape[0])
+            ui_state.undo_history.clear()
         elif physics_demo_rect.collidepoint(mx, my) and len(preset_states) > 0:
             preset = preset_states[0]
             next_sheet_states = preset() if callable(preset) else preset
+            ui_state.undo_history.clear()
         elif new_nn_board_rect.collidepoint(mx, my) and reset_state_factory is not None:
             next_sheet_states = reset_state_factory()
+            ui_state.undo_history.clear()
             ui_state.bot_throw = None
             ui_state.bot_throw_safe = None
             ui_state.bot_throw_v = None

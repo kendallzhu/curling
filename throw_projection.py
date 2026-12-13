@@ -72,6 +72,59 @@ def _sample_physics_segment(
     return samples
 
 
+def minimum_distance_to_physics_segment(
+    target,
+    start,
+    end,
+    speed,
+    theta,
+    rotation_direction,
+    duration,
+    *,
+    max_spacing_s=0.05,
+):
+    """Approximate point-to-curve distance using short chords along one segment."""
+    if duration <= 0:
+        return math.hypot(target[0] - start[0], target[1] - start[1])
+
+    subdivisions = max(1, math.ceil(duration / max_spacing_s))
+    elapsed = np.linspace(0.0, duration, subdivisions + 1)
+    distance = speed * elapsed - (mu * g / 2) * elapsed**2
+    turn_factor = (
+        rotation_direction
+        / math.sqrt(STONE_RADIUS_M**2 / 2 + STONE_INNER_RING_RADIUS_M**2)
+        * frac_pivot_time
+        if rotation_direction != 0
+        else 0.0
+    )
+    current_theta = theta + turn_factor * distance
+    if rotation_direction == 0:
+        x = start[0] + math.cos(theta) * distance
+        y = start[1] + math.sin(theta) * distance
+    else:
+        x = start[0] + (np.sin(current_theta) - math.sin(theta)) / turn_factor
+        y = start[1] + (math.cos(theta) - np.cos(current_theta)) / turn_factor
+    x[-1], y[-1] = end
+
+    dx = np.diff(x)
+    dy = np.diff(y)
+    length_squared = dx**2 + dy**2
+    projection = np.divide(
+        (target[0] - x[:-1]) * dx + (target[1] - y[:-1]) * dy,
+        length_squared,
+        out=np.zeros_like(length_squared),
+        where=length_squared > 0,
+    )
+    projection = np.clip(projection, 0.0, 1.0)
+    nearest_x = x[:-1] + projection * dx
+    nearest_y = y[:-1] + projection * dy
+    return float(
+        np.sqrt(
+            np.min((target[0] - nearest_x) ** 2 + (target[1] - nearest_y) ** 2)
+        )
+    )
+
+
 def run_throw_projection(
     sheet_states: SheetStates,
     throw: Throw,
