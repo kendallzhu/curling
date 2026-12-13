@@ -7,6 +7,7 @@ import bot
 import copy
 import curling_nn
 import threading
+import json
 
 from physics import run_to_next_collision_or_stop
 from scoring import get_score
@@ -15,10 +16,11 @@ from presets import (
     demo_collisions_sheet_states,
     guard_sheet_states,
 )
-from state import empty_board, take_sheet_states
+from state import add_new_stone, empty_board, take_sheet_states, Throw, SheetStates, Velocities
 from self_play_policy import DEFAULT_ROBUST_TOP_FRACTION, safe_greedy_throw_policy
 from throw_projection import run_throw_projection
 from possible_throws import (
+    GRID_SIZE as DEFAULT_HEATMAP_GRID_SIZE,
     PossibleThrowsWindow,
     compute_possible_throw_scores,
     select_best_throw_index_for_point,
@@ -26,12 +28,15 @@ from possible_throws import (
 )
 
 STONES_PER_SIDE = 5
+DEMO_MAX_FRAME_TIME = 0.15
+DEMO_SPEEDUP = 5
 from user_interface import (
     render_sheet,
     render_ui,
     handle_mouse_input,
     get_new_nn_board_button_rect,
     get_preset_button_rects,
+    get_undo_button_rect,
     PANEL_H,
     screen_to_sheet_coordinates,
     UIState,
@@ -49,7 +54,114 @@ def _quit_demo() -> None:
     sys.exit(0)
 
 
-def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
+def _load_replay(path, game_index):
+    with np.load(path, allow_pickle=False) as archive:
+        metadata = json.loads(str(archive["metadata_json"]))
+        num_games = int(archive["nll"].shape[0])
+        if game_index < 0 or game_index >= num_games:
+            raise ValueError(f"replay game index must be in 0..{num_games - 1}")
+        game = {name: np.array(archive[name][game_index], copy=True) for name in (
+            "pre_x", "pre_y", "pre_velocity_v", "pre_velocity_theta",
+            "pre_rotation_directions", "throws",
+        )}
+        game["first_team"] = int(archive["first_team"][game_index])
+        game["nll"] = float(archive["nll"][game_index])
+        game["final_score"] = float(archive["final_score"][game_index])
+        game["game_index"] = int(archive["game_index"][game_index])
+        game["model_team"] = int(metadata["model_team"])
+    return metadata, game
+
+
+def _replay_state(game, turn_index):
+    return SheetStates(
+        first_team=np.asarray([game["first_team"]], dtype=int),
+        x=game["pre_x"][turn_index, :turn_index][None, :],
+        y=game["pre_y"][turn_index, :turn_index][None, :],
+        velocities=Velocities(
+            v=game["pre_velocity_v"][turn_index, :turn_index][None, :],
+            theta=game["pre_velocity_theta"][turn_index, :turn_index][None, :],
+        ),
+        rotation_directions=game["pre_rotation_directions"][turn_index, :turn_index][None, :],
+    )
+
+
+def _replay_throw(game, turn_index):
+    angle_deg, speed, turn, _y_val, team = game["throws"][turn_index]
+    return Throw(float(angle_deg), float(speed), int(turn), int(team))
+
+
+def _undo_replay_turn(ui_state):
+    if not ui_state.undo_history:
+        return None
+    restored, undone_throw = ui_state.undo_history.pop()
+    ui_state.angle_val = -undone_throw.angle_deg
+    ui_state.speed_val = undone_throw.speed
+    ui_state.turn_val = undone_throw.turn
+    ui_state.bot_throw = None
+    ui_state.bot_throw_safe = None
+    ui_state.bot_throw_v = None
+    ui_state.bot_v_score_probabilities = None
+    ui_state.bot_v_score_team = None
+    ui_state.bot_suggestions_stale = True
+    ui_state.last_perturbation_offset_deg = None
+    ui_state.last_perturbation_speed_offset = 0.0
+    ui_state.last_perturbation_probability = None
+    ui_state.throw_projection = None
+    return restored
+
+
+def _handle_replay_undo(event, screen, ui_state):
+    if (
+        event.type != pygame.MOUSEBUTTONDOWN
+        or getattr(event, "button", 1) != 1
+        or not ui_state.undo_history
+        or not get_undo_button_rect(screen).collidepoint(event.pos)
+    ):
+        return None
+    return _undo_replay_turn(ui_state)
+
+
+def _replay_speed_button(surface, multiplier):
+    rect = pygame.Rect(
+        surface.get_width() - 285,
+        surface.get_height() - PANEL_H + 20,
+        70,
+        40,
+    )
+    pygame.draw.rect(surface, (67, 74, 84), rect, border_radius=6)
+    font = pygame.font.SysFont(None, 22)
+    label = font.render(f"{multiplier}×", True, (245, 247, 250))
+    surface.blit(label, label.get_rect(center=rect.center))
+    return rect
+
+
+def _advance_replay_frame(sheet_states, sim_seconds):
+    """Advance through collisions until one replay frame's time budget is used."""
+    remaining = float(sim_seconds)
+    elapsed = 0.0
+    current = copy.deepcopy(sheet_states)
+    for _ in range(10000):
+        if remaining <= 1e-12 or not current.is_any_stone_moving():
+            break
+        step_times, advanced = run_to_next_collision_or_stop(
+            sheet_states=copy.deepcopy(current), max_frame_time=remaining
+        )
+        step_seconds = float(step_times[constants.ui_sim_index, 0])
+        if not np.isfinite(step_seconds):
+            step_seconds = remaining
+        step_seconds = min(max(step_seconds, 0.0), remaining)
+        if step_seconds <= 1e-12 and advanced == current:
+            break
+        current = advanced
+        elapsed += step_seconds
+        remaining -= step_seconds
+    elapsed_by_sim = np.full((len(current.x), 1), elapsed, dtype=float)
+    return elapsed_by_sim, current
+
+
+def _run_bot_suggestions(
+    sheet_states, team, v_network, v_normalizer, *, heatmap_grid_size: int | None
+):
     bot_throw, bot_exact_score, bot_weighted_score = bot.get_throw_grid_search(
         sheet_states, team
     )
@@ -84,16 +196,20 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
                 )
             except Exception as exc:  # noqa: BLE001 - report missing forecast
                 print(f"Bot NN score forecast failed: {exc}")
-    try:
-        possible_throw_scores = compute_possible_throw_scores(
-            sheet_states,
-            team,
-            v_network,
-            v_normalizer,
-        )
-    except Exception as exc:  # noqa: BLE001 - keep the demo usable without heatmaps
-        print(f"Possible-throw heatmap calculation failed: {exc}")
+    if heatmap_grid_size is None:
         possible_throw_scores = None
+    else:
+        try:
+            possible_throw_scores = compute_possible_throw_scores(
+                sheet_states,
+                team,
+                v_network,
+                v_normalizer,
+                grid_size=heatmap_grid_size,
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the demo usable without heatmaps
+            print(f"Possible-throw heatmap calculation failed: {exc}")
+            possible_throw_scores = None
     return (
         bot_throw,
         bot_exact_score,
@@ -108,7 +224,7 @@ def _run_bot_suggestions(sheet_states, team, v_network, v_normalizer):
 
 
 def _compute_bot_suggestions_interruptibly(
-    sheet_states, team, v_network, v_normalizer
+    sheet_states, team, v_network, v_normalizer, *, heatmap_grid_size
 ):
     """Run bot search off the UI thread so quit events are still handled."""
     result = {}
@@ -118,7 +234,11 @@ def _compute_bot_suggestions_interruptibly(
     def worker():
         try:
             result["value"] = _run_bot_suggestions(
-                sheet_states, team, v_network, v_normalizer
+                sheet_states,
+                team,
+                v_network,
+                v_normalizer,
+                heatmap_grid_size=heatmap_grid_size,
             )
         except Exception as exc:  # noqa: BLE001 - surface to main thread
             error["exc"] = exc
@@ -178,7 +298,22 @@ if __name__ == "__main__":
         action="store_true",
         help="Use a smaller window that fits a standard laptop display",
     )
+    parser.add_argument(
+        "--replay",
+        type=str,
+        help="Open a game_search.py archive and step through its actual throws",
+    )
+    parser.add_argument(
+        "--replay-game",
+        type=int,
+        default=0,
+        help="Zero-based index in the archive's descending-NLL replay list",
+    )
     args = parser.parse_args()
+
+    replay_metadata = replay_game = None
+    if args.replay:
+        replay_metadata, replay_game = _load_replay(args.replay, args.replay_game)
 
     pygame.init()
     monitor_size_multiplier = 0.7 if args.small else 1.8
@@ -194,13 +329,23 @@ if __name__ == "__main__":
             turn=constants.demo_start_turn, rng=np.random.default_rng(seed)
         )
 
-    previous_sheet_states = new_nn_start_state()  # guard_sheet_states()  # empty_board(1)
+    previous_sheet_states = (
+        _replay_state(replay_game, 0) if replay_game is not None else new_nn_start_state()
+    )
     timestep = 0.1
 
     ui_state = UIState()
-    v_network, v_normalizer = curling_nn.load_v_weights(
-        "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_60.npz"
+    checkpoint_path = (
+        replay_metadata["model_checkpoint"]
+        if replay_metadata is not None
+        else "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_60.npz"
     )
+    v_network, v_normalizer = curling_nn.load_v_weights(checkpoint_path)
+    if replay_metadata is not None:
+        pygame.display.set_caption(
+            f"Curling replay · game {replay_game['game_index']} · "
+            f"NLL {replay_game['nll']:.2f} · recorded model score {replay_game['final_score']:+.0f}"
+        )
 
     next_team_to_play = int(
         previous_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
@@ -217,15 +362,69 @@ if __name__ == "__main__":
     has_state_changed = True
     projection_source_sheet = None
     projection_throw_signature = None
+    replay_controls_turn = -1
+    replay_max_stones = int(replay_metadata["max_stones"]) if replay_metadata else 0
+    replay_speed_multiplier = 5
 
     while True:
         start_time = time.time()
         score = get_score(previous_sheet_states)[0]
         next_sheet_states = previous_sheet_states
+        replay_throw_rect = pygame.Rect(
+            20, screen.get_height() - PANEL_H + 20, 95, 40
+        )
 
         for event in pygame.event.get():
             if _should_quit(event):
                 _quit_demo()
+            if replay_game is not None:
+                restored = _handle_replay_undo(event, screen, ui_state)
+                if restored is not None:
+                    next_sheet_states = restored
+                    possible_throws_window.set_scores(None)
+                    has_state_changed = True
+                    break
+            if (
+                replay_game is not None
+                and event.type == pygame.MOUSEBUTTONDOWN
+                and getattr(event, "button", 1) == 1
+                and pygame.Rect(
+                    screen.get_width() - 285,
+                    screen.get_height() - PANEL_H + 20,
+                    70,
+                    40,
+                ).collidepoint(event.pos)
+            ):
+                replay_speed_multiplier = 5 if replay_speed_multiplier == 1 else 1
+                ui_state.bot_suggestions_stale = True
+                possible_throws_window.set_scores(None)
+                continue
+            if (
+                replay_game is not None
+                and event.type == pygame.MOUSEBUTTONDOWN
+                and getattr(event, "button", 1) == 1
+                and replay_throw_rect.collidepoint(event.pos)
+                and not next_sheet_states.is_any_stone_moving()
+            ):
+                turn_index = int(next_sheet_states.x.shape[1])
+                if turn_index < replay_max_stones:
+                    # Start from the recorded board and apply the sampled
+                    # release without perturbing it a second time.
+                    next_sheet_states = _replay_state(replay_game, turn_index)
+                    actual_throw = _replay_throw(replay_game, turn_index)
+                    ui_state.undo_history.append(
+                        (copy.deepcopy(next_sheet_states), actual_throw)
+                    )
+                    next_sheet_states = add_new_stone(
+                        next_sheet_states, actual_throw
+                    )
+                    ui_state.last_perturbation_offset_deg = None
+                    ui_state.last_perturbation_speed_offset = 0.0
+                    ui_state.last_perturbation_probability = None
+                    possible_throws_window.set_scores(None)
+                    ui_state.throw_projection = None
+                    has_state_changed = True
+                break
             if event.type == pygame.WINDOWFOCUSLOST:
                 possible_throws_window.cancel_arrow_repeat()
             if event.type == pygame.KEYUP:
@@ -337,6 +536,16 @@ if __name__ == "__main__":
                 possible_throws_window.set_scores(None)
                 break
 
+        if replay_game is not None:
+            replay_turn = min(int(next_sheet_states.x.shape[1]), replay_max_stones)
+            if replay_turn != replay_controls_turn:
+                if replay_turn < replay_max_stones:
+                    actual_throw = _replay_throw(replay_game, replay_turn)
+                    ui_state.angle_val = -actual_throw.angle_deg
+                    ui_state.speed_val = actual_throw.speed
+                    ui_state.turn_val = actual_throw.turn
+                replay_controls_turn = replay_turn
+
         repeated_selection = possible_throws_window.repeat_arrow_if_due(
             (ui_state.angle_val, ui_state.speed_val, ui_state.turn_val),
             now=time.monotonic(),
@@ -388,18 +597,21 @@ if __name__ == "__main__":
             next_sheet_states.get_sheet(constants.ui_sim_index),
             projection=ui_state.throw_projection,
         )
+        displayed_score = get_score(next_sheet_states)[0]
         render_ui(
             screen,
             ui_state,
-            score,
+            displayed_score,
             next_team_to_play,
             hammer_team=1 - int(previous_sheet_states.first_team[constants.ui_sim_index]),
             stones_left=tuple(
                 STONES_PER_SIDE
-                - int(previous_sheet_states.num_stones(team)[constants.ui_sim_index])
+                - int(next_sheet_states.num_stones(team)[constants.ui_sim_index])
                 for team in (0, 1)
             ),
         )
+        if replay_game is not None:
+            _replay_speed_button(screen, replay_speed_multiplier)
         if (
             has_state_changed or ui_state.bot_suggestions_stale
         ) and not next_sheet_states.is_any_stone_moving():
@@ -429,6 +641,11 @@ if __name__ == "__main__":
                 next_team_to_play,
                 v_network,
                 v_normalizer,
+                heatmap_grid_size=(
+                    None
+                    if replay_game is not None and replay_speed_multiplier == 5
+                    else DEFAULT_HEATMAP_GRID_SIZE
+                ),
             )
             print("Bot chosen throw:", bot_throw)
             print(
@@ -458,23 +675,36 @@ if __name__ == "__main__":
             turn=ui_state.turn_val,
         )
 
-        max_frame_time = 0.15
-        actual_timesteps, next_sheet_states = run_to_next_collision_or_stop(
-            sheet_states=copy.deepcopy(next_sheet_states), max_frame_time=max_frame_time
+        max_frame_time = DEMO_MAX_FRAME_TIME
+        frame_sim_multiplier = (
+            replay_speed_multiplier if replay_game is not None else 1
         )
+        sim_frame_budget = max_frame_time * frame_sim_multiplier
+        if replay_game is not None and frame_sim_multiplier > 1:
+            actual_timesteps, next_sheet_states = _advance_replay_frame(
+                next_sheet_states, sim_frame_budget
+            )
+        else:
+            actual_timesteps, next_sheet_states = run_to_next_collision_or_stop(
+                sheet_states=copy.deepcopy(next_sheet_states),
+                max_frame_time=sim_frame_budget,
+            )
         has_state_changed = not (previous_sheet_states == next_sheet_states)
         previous_sheet_states = next_sheet_states
 
         # Waiting code below
         actual_timesteps = np.where(
-            actual_timesteps == np.inf, max_frame_time, actual_timesteps
+            actual_timesteps == np.inf, sim_frame_budget, actual_timesteps
         )
         end_time = time.time()
         actual_time_ms = (end_time - start_time) * 1000
-        speedup = 5
-        intended_frame_time = (
-            int(actual_timesteps[constants.ui_sim_index].item() * 1000) // speedup
-        )
+        if replay_game is not None:
+            intended_frame_time = int(DEMO_MAX_FRAME_TIME * 1000) // DEMO_SPEEDUP
+        else:
+            intended_frame_time = (
+                int(actual_timesteps[constants.ui_sim_index].item() * 1000)
+                // DEMO_SPEEDUP
+            )
         if actual_time_ms > intended_frame_time:
             lag_tracker.add_lag(
                 lag_ms=actual_time_ms - intended_frame_time,

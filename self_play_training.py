@@ -21,11 +21,13 @@ import numpy as np
 import curling_nn
 import dataset
 import nn
+import physics
 import scoring
 import state
 from bot import (
     DEFAULT_THROW_PERTURBATIONS, ThrowPerturbations, ThrowsGridSearcher,
-    perturb_throws,
+    finish_robust_throw_selection, perturb_throws,
+    prepare_robust_throw_selection,
 )
 import sequential_training as seq
 from self_play_policy import (
@@ -97,6 +99,7 @@ def _copy_initial_training_stats(
 
 
 _pad_states = curling_nn.pad_sheet_states
+_SELF_PLAY_PHYSICS_BATCH_ROWS = 48_000
 
 
 class EpochMetrics(TypedDict):
@@ -303,6 +306,275 @@ def generate_model_vs_greedy_batch(
     )
 
 
+@dataclass
+class _BatchedRolloutGroup:
+    current: state.SheetStates
+    searcher: ThrowsGridSearcher
+    final_searcher: ThrowsGridSearcher
+    team0_policy: str
+    team1_policy: str
+    visited: list[state.SheetStates]
+
+
+def _slice_throws(throws: state.Throws, start: int, stop: int) -> state.Throws:
+    return state.Throws(
+        angle_deg=throws.angle_deg[start:stop],
+        speed=throws.speed[start:stop],
+        turn=throws.turn[start:stop],
+        team=throws.team[start:stop],
+    )
+
+
+def _run_physics_requests(
+    requests: list[tuple[state.SheetStates, state.Throws]],
+    *,
+    max_batch_rows: int = _SELF_PLAY_PHYSICS_BATCH_ROWS,
+) -> list[state.SheetStates]:
+    """Run independent throws together, in bounded batches, without disk caching.
+
+    The 48,000-row cap was exercised by the physics benchmark and keeps larger
+    training configurations from creating unbounded backend temporaries.
+    """
+    if max_batch_rows <= 0:
+        raise ValueError("max_batch_rows must be positive")
+    result_parts: list[list[state.SheetStates]] = [[] for _ in requests]
+    pending_states: list[state.SheetStates] = []
+    pending_throws: list[state.Throws] = []
+    pending_owners: list[tuple[int, int]] = []
+    pending_rows = 0
+
+    def flush() -> None:
+        nonlocal pending_states, pending_throws, pending_owners, pending_rows
+        if not pending_rows:
+            return
+        bases = state.concat(pending_states)
+        throws = state.concat_throws(pending_throws)
+        thrown = state.add_stones_from_throws(bases, throws)
+        final = physics.run_until_stopping(sheet_states=thrown)
+        cursor = 0
+        for owner, count in pending_owners:
+            result_parts[owner].append(
+                state.take_sheet_states(final, np.arange(cursor, cursor + count))
+            )
+            cursor += count
+        pending_states = []
+        pending_throws = []
+        pending_owners = []
+        pending_rows = 0
+
+    for owner, (base_states, throws) in enumerate(requests):
+        total_rows = base_states.x.shape[0]
+        if throws.angle_deg.size != total_rows:
+            raise ValueError("each physics request needs one throw per state")
+        offset = 0
+        while offset < total_rows:
+            count = min(max_batch_rows - pending_rows, total_rows - offset)
+            indices = np.arange(offset, offset + count)
+            pending_states.append(state.take_sheet_states(base_states, indices))
+            pending_throws.append(_slice_throws(throws, offset, offset + count))
+            pending_owners.append((owner, count))
+            pending_rows += count
+            offset += count
+            if pending_rows == max_batch_rows:
+                flush()
+    flush()
+    return [state.concat(parts) for parts in result_parts]
+
+
+def _policy_outcome_scores(
+    *,
+    policy: str,
+    team: int,
+    candidate_states: state.SheetStates,
+    model,
+    normalizer: dataset.Normalizer,
+    config: SelfPlayConfig,
+) -> np.ndarray:
+    if policy == "model":
+        features = seq.raw_padded_sheet_state_features(
+            candidate_states, config.max_stones
+        )
+        outputs = model.run(normalizer.normalize(features)[:, :, None])
+        scores = model.expected_score(outputs).reshape(-1)
+        return scores if team == 0 else -scores
+    actual_scores = scoring.get_net_score_for_team(candidate_states, team)
+    if policy == "safe_greedy":
+        return 0.5 * (
+            actual_scores
+            + scoring.get_worst_net_score_if_own_house_stone_removed(
+                candidate_states, team
+            )
+        )
+    if policy != "greedy":
+        raise ValueError(f"unknown throw policy {policy!r}")
+    return actual_scores
+
+
+def _make_training_rollout_groups(
+    *, config: SelfPlayConfig, rng: np.random.Generator
+) -> list[_BatchedRolloutGroup]:
+    safe_games = int(config.num_states * config.model_vs_greedy_game_fraction + 0.5)
+    plain_games = int(
+        config.num_states * config.model_vs_plain_greedy_game_fraction + 0.5
+    )
+    self_play_games = config.num_states - safe_games - plain_games
+    if self_play_games < 0:
+        raise ValueError("greedy game fractions round to more than num_states games")
+
+    groups: list[_BatchedRolloutGroup] = []
+    if self_play_games:
+        start = _generate_start_states(self_play_games, config=config, rng=rng)
+        searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
+        groups.append(_BatchedRolloutGroup(
+            current=start,
+            searcher=searcher,
+            final_searcher=ThrowsGridSearcher(*config.grid_size, rng=rng),
+            team0_policy="model",
+            team1_policy="model",
+            visited=[],
+        ))
+
+    for num_games, opponent in ((safe_games, "safe_greedy"), (plain_games, "greedy")):
+        if not num_games:
+            continue
+        model_teams = np.arange(num_games) % 2
+        if rng.integers(2):
+            model_teams = 1 - model_teams
+        searcher = ThrowsGridSearcher(*config.grid_size, rng=rng)
+        for model_team in (0, 1):
+            team_games = int(np.count_nonzero(model_teams == model_team))
+            if not team_games:
+                continue
+            start = _generate_start_states(team_games, config=config, rng=rng)
+            team_policies = (
+                ("model", opponent)
+                if model_team == 0
+                else (opponent, "model")
+            )
+            groups.append(_BatchedRolloutGroup(
+                current=start,
+                searcher=searcher,
+                final_searcher=ThrowsGridSearcher(*config.grid_size, rng=rng),
+                team0_policy=team_policies[0],
+                team1_policy=team_policies[1],
+                visited=[],
+            ))
+    return groups
+
+
+def _generate_batched_training_rollouts(
+    model,
+    normalizer: dataset.Normalizer,
+    *,
+    config: SelfPlayConfig,
+    rng: np.random.Generator,
+) -> seq.SequentialDataset:
+    """Generate every training game in lockstep, combining each physics stage."""
+    groups = _make_training_rollout_groups(config=config, rng=rng)
+    for throw_index in range(config.max_stones - config.start_turn):
+        final_throw = throw_index == config.max_stones - config.start_turn - 1
+        active: list[tuple[_BatchedRolloutGroup, int, str, state.Throws, state.SheetStates]] = []
+        for group in groups:
+            group.visited.append(group.current)
+            team = int(group.current.next_team_to_play()[0])
+            policy = (
+                "greedy"
+                if final_throw
+                else (group.team0_policy if team == 0 else group.team1_policy)
+            )
+            searcher = group.final_searcher if final_throw else group.searcher
+            candidate_throws, candidate_states = searcher.get_throws_for_num_sims(
+                team=team, sheet_states=group.current
+            )
+            active.append((group, team, policy, candidate_throws, candidate_states))
+
+        exact = _run_physics_requests([
+            (candidate_states, candidate_throws)
+            for _, _, _, candidate_throws, candidate_states in active
+        ])
+        selections: list[state.Throws] = [None] * len(active)  # type: ignore[list-item]
+        prepared_batches = []
+        prepared_owners = []
+        for index, (group, team, policy, candidates, _) in enumerate(active):
+            exact_scores = _policy_outcome_scores(
+                policy=policy,
+                team=team,
+                candidate_states=exact[index],
+                model=model,
+                normalizer=normalizer,
+                config=config,
+            )
+            if config.robust_top_fraction is None:
+                if policy == "model" and config.exploration_temperature is not None:
+                    raise ValueError("temperature requires robust_top_fraction")
+                num_states = group.current.x.shape[0]
+                num_candidates = candidates.angle_deg.size // num_states
+                winners = exact_scores.reshape(num_candidates, num_states).argmax(axis=0)
+                chosen = winners * num_states + np.arange(num_states)
+                selections[index] = state.Throws(
+                    angle_deg=candidates.angle_deg[chosen],
+                    speed=candidates.speed[chosen],
+                    turn=candidates.turn[chosen],
+                    team=candidates.team[chosen],
+                )
+            else:
+                prepared = prepare_robust_throw_selection(
+                    sheet_states=group.current,
+                    candidate_throws=candidates,
+                    exact_scores=exact_scores,
+                    perturbations=config.perturbations,
+                    top_fraction=config.robust_top_fraction,
+                )
+                prepared_batches.append(prepared)
+                prepared_owners.append(index)
+
+        if prepared_batches:
+            noisy_results = _run_physics_requests([
+                (prepared.noisy_states, prepared.noisy_throws)
+                for prepared in prepared_batches
+            ])
+            for prepared, owner, noisy_states in zip(
+                prepared_batches, prepared_owners, noisy_results
+            ):
+                _, team, policy, _, _ = active[owner]
+                noisy_scores = _policy_outcome_scores(
+                    policy=policy,
+                    team=team,
+                    candidate_states=noisy_states,
+                    model=model,
+                    normalizer=normalizer,
+                    config=config,
+                )
+                selections[owner] = finish_robust_throw_selection(
+                    prepared,
+                    noisy_scores,
+                    randomly_pick_between_top_n=2,
+                    random_candidates_must_be_within=0.1,
+                    rng=rng,
+                    temperature=(
+                        config.exploration_temperature if policy == "model" else None
+                    ),
+                )[0]
+
+        rollout_requests = []
+        for (group, _, _, _, _), selected in zip(active, selections):
+            sampled = perturb_throws(selected, config.perturbations, rng)
+            rollout_requests.append((group.current, sampled))
+        next_states = _run_physics_requests(rollout_requests)
+        for group, next_state in zip(groups, next_states):
+            group.current = next_state
+
+    batches = [
+        label_visited_states(group.visited, group.current, config=config)
+        for group in groups
+    ]
+    states = state.concat([batch.sheet_states for batch in batches])
+    scores = np.concatenate([batch.final_scores for batch in batches])
+    return seq.SequentialDataset(
+        states, scores, config.max_stones, config.num_stones_per_side
+    )
+
+
 def generate_training_batch(
     model,
     normalizer: dataset.Normalizer,
@@ -313,41 +585,11 @@ def generate_training_batch(
     """Mix self-play with the configured model-vs-greedy shares.
 
     Each greedy share is rounded to the nearest whole game; self-play gets the rest.
+    Search, robustness, and rollout simulations are combined across game groups
+    while preserving candidate-major row order within each group.
     """
-    greedy_games = {
-        "safe_greedy": int(config.num_states * config.model_vs_greedy_game_fraction + 0.5),
-        "greedy": int(config.num_states * config.model_vs_plain_greedy_game_fraction + 0.5),
-    }
-    num_self_play_games = config.num_states - sum(greedy_games.values())
-    if num_self_play_games < 0:
-        raise ValueError("greedy game fractions round to more than num_states games")
-    batches = []
-
-    if num_self_play_games:
-        batches.append(
-            generate_self_play_batch(
-                model, normalizer, config=config, rng=rng,
-                num_games=num_self_play_games,
-            )
-        )
-
-    for opponent, num_greedy_games in greedy_games.items():
-        if num_greedy_games:
-            batches.append(
-                generate_model_vs_greedy_batch(
-                    model,
-                    normalizer,
-                    config=config,
-                    rng=rng,
-                    num_games=num_greedy_games,
-                    opponent=opponent,
-                )
-            )
-
-    states = state.concat([batch.sheet_states for batch in batches])
-    scores = np.concatenate([batch.final_scores for batch in batches])
-    return seq.SequentialDataset(
-        states, scores, config.max_stones, config.num_stones_per_side
+    return _generate_batched_training_rollouts(
+        model, normalizer, config=config, rng=rng
     )
 
 

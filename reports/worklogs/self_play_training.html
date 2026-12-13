@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Self-play training worklog · Curling</title>
+  <style>
+    :root { color-scheme: light; --ink: #17324d; --teal: #187a78; --muted: #667085; --line: #d9e0e8; }
+    body { max-width: 1050px; margin: 3rem auto; padding: 0 1.25rem; color: #202833; font: 17px/1.6 system-ui, sans-serif; }
+    h1, h2 { color: var(--ink); line-height: 1.25; }
+    h1 { font-size: 1.9rem; }
+    h2 { margin: .4rem 0 .7rem; font-size: 1.35rem; }
+    .entry { margin: 2rem 0; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: 10px; }
+    time { color: var(--muted); font-size: .92rem; }
+    figure { margin: 1.4rem 0; }
+    figure img { display: block; width: 100%; height: auto; }
+    figcaption, .source { color: var(--muted); font-size: .9rem; }
+    table { border-collapse: collapse; margin: 1rem 0; }
+    th, td { padding: .4rem .8rem; border-bottom: 1px solid var(--line); text-align: right; }
+    th { color: var(--ink); }
+    a { color: var(--teal); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Self-play training worklog</h1>
+    <p>Research notes and debugging results for the curling score model.</p>
+  </header>
+  <main>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="batched-physics-training">Batched physics across training game groups</h2>
+      <p>Self-play training now combines exact candidate scoring, robustness perturbations, and chosen-throw rollouts across all game groups, with each physics call capped at 48,000 rows. On a one-checkpoint, 200-state benchmark with the notebook’s 10×10 grid, wall time fell 28% (33.7s to 24.3s) and measured physics throughput rose from 19.5k to 25.9k simulations per second.</p>
+      <figure>
+        <img src="assets/self_play_batched_physics_2026-12-13.png" alt="Comparison of checkpoint time and physics throughput before and after batching, plus throughput from 40,000 to 96,000-row batches">
+        <figcaption>Run: seed 42, 200 states, one checkpoint, 10×10 throw grid, 10 training epochs. The prior run used the sequential game-group path; the updated run combined each physics stage. The larger-batch sweep uses the same 40,000 source rows repeated to each size with fresh copies for five samples. Benchmark values and per-sample timings are in the <a href="assets/self_play_batched_physics_2026-12-13.csv">CSV</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Measure</th><th>Previous path</th><th>Batched path</th></tr></thead>
+        <tbody>
+          <tr><td>Checkpoint wall time</td><td>33.72 s</td><td>24.27 s</td></tr>
+          <tr><td>Physics backend time</td><td>28.78 s</td><td>21.70 s</td></tr>
+          <tr><td>Physics rows and calls</td><td>562,000 in 150 calls</td><td>562,000 in 30 calls</td></tr>
+          <tr><td>Measured physics throughput</td><td>19.5k sims/s</td><td>25.9k sims/s</td></tr>
+          <tr><td>Cache hits</td><td>0 of 150</td><td>Disk cache bypassed</td></tr>
+        </tbody>
+      </table>
+      <p>For 200 states, each throw step now makes a 40,000-row exact-search call, a 16,000-row robustness call, and a 200-row rollout call. The 48,000-row cap leaves the 40,000-row default call intact and splits larger configurations into bounded chunks.</p>
+      <p>The updated path is deterministic for a given seed, but it changes the order in which random draws are consumed, so its generated throws and labels need not match the previous implementation for the same seed. In the paired larger-size sweep, throughput was about 23.5k–24.9k sims/s from 40k through 80k rows and 22.6k at 96k; this did not show a benefit from raising the cap. The older isolated 24,000-row benchmark reached 45.3k sims/s, so that peak remains an upper reference rather than the full-workload rate.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="game-search-final-greedy">100-game search with an explicit greedy hammer throw</h2>
+      <p>Reran the corrected 100-game <code>m_60</code> search with turn 10 routed explicitly through actual-score greedy, regardless of player assignment. The NLL distribution and top-five replays match the prior corrected run because safe s-greedy already used greedy for its final throw.</p>
+      <figure>
+        <img src="assets/game_search_nll_hist_log_2026-12-13.png" alt="Log-scale histogram of cumulative NLL for the 100-game run with explicit greedy last throw">
+        <figcaption>Per-game cumulative NLL in nats, binned and displayed on a logarithmic x-axis. Run source: corrected checkpoint m_60 search, model on odd turns, safe s-greedy on even turns, seed 20261213.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/top5_score_probability_heatmaps_2026-12-13.png" alt="Five score-probability heatmaps from the explicit-greedy-last-throw run with actual score columns outlined">
+        <figcaption>Each panel shows one of the five highest-NLL games; row labels give model turn and per-row NLL, headers give total NLL, and red outlines identify the realized score.</figcaption>
+      </figure>
+      <p>The run's mean and median NLL were 5.929 and 0.873 nats; the five highest-NLL original game indices were 94, 46, 13, 65, and 76. The archive metadata records <code>final_throw_policy: greedy</code>; all-game forecasts and replay states are in the <a href="../../stats/game_search_m60_100_corrected_2026-12-13_all_game_stage_stats.csv">CSV</a> and <a href="../../stats/game_search_m60_100_corrected_2026-12-13.npz">NPZ archive</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="top5-score-probability-heatmaps">Score probability heatmaps for the five highest-NLL games</h2>
+      <p>This entry shows the five largest-NLL games from the padding-corrected <code>m_60</code> search. Each heatmap has predicted final scores as columns and model-team turns as rows, with the realized score column outlined and both game and row NLLs labeled.</p>
+      <figure>
+        <img src="assets/top5_score_probability_heatmaps_2026-12-13.png" alt="Five annotated heatmaps of predicted final score probabilities by model turn for the five highest-NLL games, with each realized score column outlined in red">
+        <figcaption>Cell labels are forecast probabilities; fill color uses a logarithmic probability scale. Rows show model turns 1, 3, 5, 7, and 9, with that row's −log probability of the realized score in nats. Each panel header gives game index, cumulative game NLL in nats, and actual model-team score; red outlines mark the actual score column. Source: corrected 100-game run, seed 20261213, <code>m_60</code> odd turns vs safe s-greedy even turns.</figcaption>
+      </figure>
+      <p>The five games are index 94 (NLL 27.91, actual score 0), 46 (27.36, 0), 13 (23.67, +1), 65 (23.51, +1), and 76 (23.08, +1). The <a href="../../stats/game_search_m60_100_corrected_2026-12-13_all_game_stage_stats.csv">complete score forecast CSV</a> and <a href="../../stats/game_search_m60_100_corrected_2026-12-13.npz">replay archive</a> contain the underlying values and boards.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="game-search-nll-log">Corrected game search NLL distribution</h2>
+      <p>The padding-aligned rerun evaluated checkpoint <code>m_60</code> on 100 games against safe s-greedy, with the model on odd turns and team 0 under investigation. This entry shows per-game cumulative NLL using log-spaced bins and a logarithmic x-axis.</p>
+      <figure>
+        <img src="assets/game_search_nll_hist_log_2026-12-13.png" alt="Histogram of per-game cumulative NLL for the corrected 100-game m_60 versus safe s-greedy search, with logarithmic x-axis">
+        <figcaption>Each value sums −log P(actual model-team final score) over five model turns. X-axis: cumulative NLL in nats, logarithmic scale; y-axis: number of games. Source: corrected feature-padding run, seed 20261213, 10×10 throw grid.</figcaption>
+      </figure>
+      <p>Across 100 games, NLL ranged from 0.678 to 27.910 nats, with mean 5.929, median 0.873, and 90th percentile 19.680. The highest-NLL replay games were original indices 94, 46, 13, 65, and 76.</p>
+      <p>The <a href="../../stats/game_search_m60_100_corrected_2026-12-13.npz">corrected replay archive</a> contains those five games; complete score forecasts and actual outcomes are in the <a href="../../stats/game_search_m60_100_corrected_2026-12-13_all_game_stage_stats.csv">all-game stage-stat CSV</a>. The feature-padding diagnosis and paired before/after plot are in the <a href="#game-search-replay">previous worklog entry</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="game-search-replay">Fixing the score forecast padding mismatch</h2>
+      <p>Forecasts were constant because the search built features before padding boards, unlike self-play training, so the absent tenth-stone distance was normalized with a near-zero checkpoint standard deviation. I changed the evaluator to pad boards before feature construction and reran the same seeded 100 games.</p>
+      <figure>
+        <img src="assets/game_search_padding_fix_2026-12-13.png" alt="Input normalization scale, paired per-game NLL before and after the padding fix, and corrected actual-score probability by model throw">
+        <figcaption>The panels compare maximum normalized feature magnitude on an empty board, per-game NLL from the initial and corrected forecast paths, and the corrected probability assigned to each realized score by model throw. The corrected run used checkpoint m_60, seed 20261213, a 10×10 grid, and the same odd-turn model/even-turn safe s-greedy policies.</figcaption>
+      </figure>
+      <p>The checkpoint stores a mean of 39.7028 and standard deviation of 7.62×10<sup>−12</sup> for <code>distance_10</code>. Before the fix, an empty board supplied 0 for that feature, producing a normalized value of about −5.21×10<sup>12</sup>; padding the state first supplies the training representation and reduces the largest normalized feature magnitude to 2.90. On the inspected replay, the extreme input had made every unit after the second ReLU inactive, leaving the output logits equal to the layer biases.</p>
+      <p>After correction, forecasts differed across all 100 games at each model stage after the initial empty board. The corrected run's cumulative NLL had mean 5.93 nats, median 0.87, standard deviation 7.75, 90th percentile 19.68, and maximum 27.91; actual-score probability across the 500 stages had mean 0.581 and median 0.748.</p>
+      <p>The highest-NLL games are original indices 94 (score 0, NLL 27.91), 46 (score 0, 27.36), 13 (score +1, 23.67), 65 (score +1, 23.51), and 76 (score +1, 23.08). All-game forecasts are in the <a href="../../stats/game_search_m60_100_corrected_2026-12-13_all_game_stage_stats.csv">corrected stage-stat CSV</a>; the five replays are in the <a href="../../stats/game_search_m60_100_corrected_2026-12-13.npz">corrected replay archive</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="initial-game-search">Initial game search (before padding fix)</h2>
+      <p>A 100-game search evaluated checkpoint <code>m_60</code> before each model throw, with team 0 playing odd turns against safe s-greedy on even turns, and ranked games by the sum of the realized model-team score-differential negative log probabilities. The run retained the five highest-NLL replays and all 5,500 per-score forecasts from its 500 model-turn stages.</p>
+      <p>This initial result is superseded for forecast analysis by the corrected entry above: its forecast path built features before padding the state and produced constant distributions. The original archive and CSV are retained below as the diagnostic run.</p>
+      <figure>
+        <img src="assets/game_search_nll_2026-12-13.png" alt="Fine-binned and ranked game NLL, forecast versus observed score distributions, and per-game per-turn surprise for a 100-game checkpoint m_60 versus safe s-greedy search">
+        <figcaption>Panels show fine-binned cumulative game NLL in nats, each game ranked by NLL with the top five replay games in red and tied outcome tiers labeled, forecast probabilities alongside observed score frequencies (probability and fraction of games), and per-game per-turn surprise in nats. The heatmap rows are sorted from highest NLL to lowest. Run source: m_60, odd-turn model, even-turn safe s-greedy, seed 20261213, 10×10 throw grid.</figcaption>
+      </figure>
+      <p>Across 100 games, cumulative NLL had mean 5.95 nats, median 3.44, standard deviation 5.43, 90th percentile 10.73, and maximum 33.23. Across the 500 model-turn forecasts, the probability assigned to the realized final score had mean 0.397, median 0.503, 10th percentile 0.117, and 90th percentile 0.503; the corresponding mean and median log probabilities were −1.191 and −0.688 nats.</p>
+      <p>At saved precision, all 500 model-turn forecasts had the same distribution over the 11 possible score differentials, so each game's per-turn surprise repeats across the five heatmap columns. Because every game has five model-team throws, each realized score maps to one NLL tier: −1 in 64 games gives 3.44 nats, −2 in 20 gives 5.63, −3 in 7 gives 10.73, +1 in 7 gives 17.29, and 0 in 2 gives 33.23.</p>
+      <p>The highest-NLL games were original game indices 46 and 94 (final score 0, NLL 33.23 each), followed by 6, 13, and 17 (final score +1, NLL 17.29 each). The +1 tier has seven tied games (6, 13, 17, 53, 65, 76, and 97); the top-five archive takes the first three in game order to fill its remaining slots.</p>
+      <p>The complete forecast distributions, including each predicted score, its probability and log probability, the actual final score, and the game NLL, are in the <a href="../../stats/game_search_m60_100_2026-12-13_all_game_stage_stats.csv">all-game stage-stat CSV</a>. The <a href="../../stats/game_search_m60_100_2026-12-13.npz">replay archive</a> contains the five selected games in descending-NLL order; open it with <code>venv/bin/python demo.py --replay stats/game_search_m60_100_2026-12-13.npz</code> and click “Do actual next throw” to step through a game with the demo heatmap and trajectory preview.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Debugging the MSE and <i>R</i><sup>2</sup> trend</h2>
+      <p>The implied population SD rises from about 0.95 at checkpoint 1 to about 1.22 at checkpoint 2, then falls toward 1.05 by checkpoints 29–31, so the change is not monotonic but the late-round score distribution is narrower. This checkout lacks the source run's metrics JSON, so checkpoints 1–27 are estimates digitized from the older notebook plot while checkpoints 28–32 use the exact saved table values.</p>
+      <figure>
+        <img src="assets/implied_score_sd_2026-12-13.png" alt="Implied population standard deviation of final score differential by self-play checkpoint">
+        <figcaption>Implied SD = sqrt(MSE / (1 − R²)); early values are digitized estimates and the final five are exact table values.</figcaption>
+      </figure>
+      <p>The implied standard deviation is computed as <i>sqrt(MSE / (1 − R²))</i>. Source values and provenance are in the <a href="assets/implied_score_sd_2026-12-13.csv">data table</a>.</p>
+      <p>Exact implied SDs from the saved table:</p>
+      <table>
+        <thead><tr><th>Checkpoint</th><th>Population SD</th></tr></thead>
+        <tbody>
+          <tr><td>28</td><td>1.058578</td></tr>
+          <tr><td>29</td><td>1.050719</td></tr>
+          <tr><td>30</td><td>1.049764</td></tr>
+          <tr><td>31</td><td>1.047341</td></tr>
+          <tr><td>32</td><td>1.060492</td></tr>
+        </tbody>
+      </table>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Scaled self-play training benchmark</h2>
+      <p>A 10-state calibration took 2.1 seconds, and the 200-state, three-checkpoint run took 63.9 seconds with the notebook’s 10×10 grid and 10 training epochs. Physics simulation used 51.88 seconds (81.2%), self-play inference 1.14 seconds (1.8%), weight updates 0.58 seconds (0.9%), and other pipeline and I/O 10.29 seconds (16.1%).</p>
+      <figure>
+        <img src="assets/self_play_performance_2026-12-13.png" alt="Self-play benchmark time by category and training cross-entropy by epoch for three checkpoints">
+        <figcaption>Run 2026-12-13_perf_benchmark_120s. Timing bars show measured seconds and share of total; loss curves show training cross-entropy in nats by epoch. Exact run measurements are also in the <a href="assets/self_play_performance_2026-12-13.csv">timing table</a>.</figcaption>
+      </figure>
+      <p>Each checkpoint generated 2,000 labeled rows; retained training sets contained 2,000, 3,760, and 5,248 rows at checkpoints 1–3. Checkpoint 3 ended at cross-entropy 1.0951 and R² 0.1569 on its training data; these are fit diagnostics, not held-out evaluation results.</p>
+      <p>The benchmark kept the current 10×10 throw grid, opponent fractions, batch size, training schedule, and model settings, reducing the 60-checkpoint run to three checkpoints. Full category timing and instrumentation scope are in the <a href="performance.html">performance worklog</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Fourteen-checkpoint performance benchmark</h2>
+      <p>The run used 200 states per checkpoint, a 10×10 throw grid, and 10 training epochs, completing in 370.89 seconds (6:10.9). Physics simulation accounted for 307.87 seconds (83.0%); the 51.07-second pipeline remainder is broken down by cache, rollout/search, training metrics, preparation, and I/O in the performance worklog.</p>
+      <figure>
+        <img src="assets/self_play_performance_detailed_2026-12-13.png" alt="Self-play training benchmark time by category">
+        <figcaption>Run 2026-12-13_perf_benchmark_5min. The right panel expands the pipeline remainder on a linear seconds scale; timing values and scopes are in the <a href="assets/self_play_performance_detailed_2026-12-13.csv">detailed timing table</a>.</figcaption>
+      </figure>
+      <p>Checkpoint 14 contained 13,359 retained training rows and ended at cross-entropy 1.0939, MSE 1.1556, and R² 0.0997 on the training set. These are training-fit diagnostics rather than held-out evaluation metrics.</p>
+      <p>The run stopped after 14 checkpoints of the notebook’s current 60, retaining its model, seed, game mix, grid, batch size, and epoch schedule. See the <a href="performance.html">performance worklog</a> for full timings and the <a href="../../weights/self_play/2026-12-13_perf_benchmark_5min/stats/training_metrics.json">saved training metrics</a>.</p>
+    </article>
+  </main>
+</body>
+</html>

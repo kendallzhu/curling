@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Performance worklog · Curling</title>
+  <style>
+    :root { color-scheme: light; --ink: #17324d; --teal: #187a78; --muted: #667085; --line: #d9e0e8; }
+    body { max-width: 1050px; margin: 3rem auto; padding: 0 1.25rem; color: #202833; font: 17px/1.6 system-ui, sans-serif; }
+    h1, h2 { color: var(--ink); line-height: 1.25; }
+    h1 { font-size: 1.9rem; }
+    h2 { margin: .4rem 0 .7rem; font-size: 1.35rem; }
+    .entry { margin: 2rem 0; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: 10px; }
+    time { color: var(--muted); font-size: .92rem; }
+    figure { margin: 1.4rem 0; }
+    figure img { display: block; width: 100%; height: auto; }
+    figcaption, .source, .empty { color: var(--muted); font-size: .9rem; }
+    table { border-collapse: collapse; margin: 1rem 0; }
+    th, td { padding: .4rem .8rem; border-bottom: 1px solid var(--line); text-align: right; }
+    th { color: var(--ink); }
+    .sim-counts td:first-child, .sim-counts th:first-child { text-align: left; }
+    .sim-counts td:last-child { text-align: left; }
+    a { color: var(--teal); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Performance worklog</h1>
+    <p>Benchmark results and performance investigations for the curling simulator.</p>
+  </header>
+  <main>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Batched self-play physics and larger batch-size check</h2>
+      <p>Combining the five training game groups reduced physics backend calls from 150 to 30 per 200-state checkpoint while keeping the workload at 562,000 simulation rows. In the measured checkpoint, throughput rose from 19.5k to 25.9k sims/s and wall time fell from 33.72s to 24.27s; the updated training path also bypasses the cache, which had zero hits in the previous run.</p>
+      <figure>
+        <img src="assets/self_play_batched_physics_2026-12-13.png" alt="Training checkpoint comparison and physics throughput sweep for batches from 40,000 to 96,000 rows">
+        <figcaption>Run source: seed 42, one 200-state checkpoint, 10×10 grid, 10 training epochs. The new path used 40,000-row exact scoring, 16,000-row robustness scoring, and 200-row rollouts; timing CSV: <a href="assets/self_play_batched_physics_2026-12-13.csv">batched physics benchmark</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Measure</th><th>Sequential</th><th>Batched</th></tr></thead>
+        <tbody>
+          <tr><td>Physics simulations</td><td>562,000</td><td>562,000</td></tr>
+          <tr><td>Backend calls</td><td>150</td><td>30</td></tr>
+          <tr><td>Backend time</td><td>28.78 s</td><td>21.70 s</td></tr>
+          <tr><td>Throughput</td><td>19.5k sims/s</td><td>25.9k sims/s</td></tr>
+          <tr><td>Checkpoint wall time</td><td>33.72 s</td><td>24.27 s</td></tr>
+        </tbody>
+      </table>
+      <p>The prior isolated exact-grid sweep peaked at 45.3k sims/s for 24,000 rows; it measured a single workload, while the new figure averages exact, robustness, and rollout stages from an end-to-end checkpoint. A paired five-sample test using the same source rows measured 24.7k sims/s at 40,000 rows, 23.5k at 48,000, 24.6k at 64,000, 24.9k at 80,000, and 22.6k at 96,000, with no clear gain above the current 48,000-row cap.</p>
+      <p>Previous cache stats were 0 hits and 150 misses; hashing and writes were avoided on the batched path. Physics outputs were bitwise equal when the same seven test rows ran together or in three separate batches, and a tiny full generation repeated identically for seed 123.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Physics batch-size throughput, merging and chunking tests</h2>
+      <p>Across 30 samples per training batch size, exact-grid throughput rose from 32.5k rows/s at 2,000 rows to 44.3k at 6,000 and 45.3k at 24,000; the 48,000-row control reached 43.8k. Paired workloads took 1.94× as long when 24,000 rows were split into 6 × 4,000, 3.04× as long when split into 12 × 2,000, while merging five rollout calls into one 200-row call was 3.46× faster by median paired ratio.</p>
+      <figure>
+        <img src="assets/physics_batch_split_controls_2026-12-13.png" alt="Paired physics timings comparing a 24,000-row exact workload whole or split, and five small rollout calls separate or merged">
+        <figcaption>Raw physics backend timings with no cache. Bars show median time for the same workload; whiskers extend to p90. The split controls reuse identical candidate rows, and the rollout control reuses identical state and throw rows. Summary data: <a href="assets/physics_batch_benchmark_2026-12-13.csv">all tested training batch sizes</a> and <a href="assets/physics_batch_split_controls_2026-12-13.csv">paired merge and split controls</a>.</figcaption>
+      </figure>
+      <p>Each training batch size was sampled 30 times across board turns 0–9, using three fresh random boards and releases at each turn. The physics backend alone was timed after a warm-up; board generation, throw creation, candidate selection, and cache work were outside the timed interval. The exact-grid workload used 200 throws per board; robustness batches used the top 10 exact-score candidates under eight non-exact perturbations.</p>
+      <table>
+        <thead><tr><th>Workload</th><th>Rows per call</th><th>Median (ms)</th><th>p90 (ms)</th><th>Mean throughput (k rows/s)</th></tr></thead>
+        <tbody>
+          <tr><td>Selected-throw rollout</td><td>10</td><td>9.1</td><td>14.2</td><td>1.1</td></tr>
+          <tr><td>Selected-throw rollout</td><td>30</td><td>10.2</td><td>20.2</td><td>2.7</td></tr>
+          <tr><td>Selected-throw rollout</td><td>120</td><td>15.3</td><td>24.0</td><td>8.0</td></tr>
+          <tr><td>Robustness perturbations</td><td>800</td><td>32.6</td><td>55.8</td><td>16.2</td></tr>
+          <tr><td>Robustness perturbations</td><td>2,400</td><td>66.2</td><td>154.5</td><td>30.1</td></tr>
+          <tr><td>Robustness perturbations</td><td>9,600</td><td>259.2</td><td>558.0</td><td>35.4</td></tr>
+          <tr><td>Exact candidate grid</td><td>2,000</td><td>46.3</td><td>98.5</td><td>32.5</td></tr>
+          <tr><td>Exact candidate grid</td><td>6,000</td><td>109.1</td><td>273.2</td><td>44.3</td></tr>
+          <tr><td>Exact candidate grid</td><td>24,000</td><td>483.1</td><td>1,051.5</td><td>45.3</td></tr>
+          <tr><td>Exact-grid control (not used in training)</td><td>48,000</td><td>1,000.0</td><td>2,231.2</td><td>43.8</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>Same-work comparison</th><th>Calls per workload</th><th>Median total (ms)</th><th>p90 total (ms)</th></tr></thead>
+        <tbody>
+          <tr><td>24,000-row candidate batch, whole</td><td>1 × 24,000</td><td>1,238</td><td>2,271</td></tr>
+          <tr><td>Same 24,000 rows, split</td><td>6 × 4,000</td><td>2,406</td><td>4,120</td></tr>
+          <tr><td>Same 24,000 rows, split</td><td>12 × 2,000</td><td>3,802</td><td>6,527</td></tr>
+          <tr><td>Rollout groups, separate</td><td>120 + 30 + 30 + 10 + 10</td><td>444</td><td>1,590</td></tr>
+          <tr><td>Same 200 rollout rows, merged</td><td>1 × 200</td><td>88</td><td>416</td></tr>
+        </tbody>
+      </table>
+      <p>The exact-grid measurements show throughput flattening between 6,000 and 24,000 rows, with no gain at 48,000. In paired trials, splitting 24,000 rows cost about 1.94× at 4,000-row chunks and 3.04× at 2,000-row chunks; individual chunks had high timing variation, so these comparisons use randomized order and the same source rows.</p>
+      <p>Merging the five rollout streams gave a median paired speedup of 3.46×, though sample variability was high (p10–p90 speedup 1.12×–13.19×). The data supports keeping the 24,000-row exact call intact and investigating whether the five same-turn rollout streams can be combined after their throws are selected; it does not establish a universal optimal batch size.</p>
+      <p>The paired test’s absolute times were higher than the first sweep, so use the within-pair comparisons when assessing split and merge behavior. In the paired run, individual 4,000-row chunks had 412 ms median latency (p90 792 ms); this does not support a special 4,000-row peak, though the full 6,000-row exact batch from the first sweep ran at 44.3k rows/s.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Physics simulation count and vectorization in the 14-checkpoint run</h2>
+      <p>The 14-checkpoint run issued 2,100 vectorized physics calls for 7,868,000 simulation rows. Exact candidate tests accounted for 5,600,000 rows, robustness perturbations for 2,240,000, and selected-throw rollouts for 28,000; initial board sampling and separate notebook evaluation used zero physics rows.</p>
+      <figure>
+        <img src="assets/self_play_physics_simulation_counts_2026-12-13.png" alt="Physics simulation rows by training stage and mean vector size per backend call">
+        <figcaption>Run 2026-12-13_perf_benchmark_5min. The left panel shows simulation rows by stage; the right panel shows mean batch rows per vectorized call. Exact counts and per-call batch sizes are in the <a href="assets/self_play_physics_simulation_counts_2026-12-13.csv">simulation count table</a>.</figcaption>
+      </figure>
+      <p>Each board and throw direction is simulated as a row; one backend call batches many such rows. The grid has 10 angle values, 10 speed values, and two turn directions, giving 200 candidate throws per board, and robust scoring rechecks the best 5% (10 candidates) under the eight non-exact perturbations from the nine-outcome release distribution.</p>
+      <p>For this run, <i>I</i> = 14 checkpoints, <i>S</i> = 200 states per checkpoint, <i>T</i> = max_stones − start_turn = 10 throws, <i>A</i> = grid angles × grid speeds × turn directions = 10 × 10 × 2 = 200 candidates, <i>r</i> = robust_top_fraction = 0.05, and <i>P</i> = 9 perturbation outcomes − 1 exact outcome = 8 non-exact perturbations.</p>
+      <p><code>Total rows = I × T × S × [1 + A + ceil(A × r) × P] = 14 × 10 × 200 × [1 + 200 + ceil(200 × 0.05) × 8] = 7,868,000.</code></p>
+      <table class="sim-counts">
+        <thead><tr><th>Training stage</th><th>Physics rows</th><th>Vectorized calls</th><th>Rows per call (batch size × call count)</th></tr></thead>
+        <tbody>
+          <tr><td>Start-board generation</td><td>0 across 2,800 boards</td><td>0</td><td>Random-position sampling; no physics backend</td></tr>
+          <tr><td>Selected-throw rollout</td><td>28,000 (0.36%)</td><td>700</td><td>10 × 280; 30 × 280; 120 × 140</td></tr>
+          <tr><td>Exact candidate-throw scoring</td><td>5,600,000 (71.17%)</td><td>700</td><td>2,000 × 280; 6,000 × 280; 24,000 × 140</td></tr>
+          <tr><td>Robustness perturbation scoring</td><td>2,240,000 (28.47%)</td><td>700</td><td>800 × 280; 2,400 × 280; 9,600 × 140</td></tr>
+          <tr><td>Separate notebook self-play evaluation</td><td>0</td><td>0</td><td>Evaluation cells were not run</td></tr>
+          <tr><th>Total</th><th>7,868,000</th><th>2,100</th><th>3,746.7 average rows per call</th></tr>
+        </tbody>
+      </table>
+      <p>The 200 training states split into 120 self-play games, 60 safe-greedy games split into two 30-state batches, and 20 plain-greedy games split into two 10-state batches. Each of those five streams makes one rollout, one exact-grid, and one perturbation call on each of 10 throws, so the call count is 14 × 10 × 5 × 3 = 2,100; the isolated cache recorded 2,100 misses and its output batch shapes match the table.</p>
+      <p>Start boards are generated by direct random-position sampling, which uses no physics. The selected-throw rollout simulates one chosen release per board and throw, while candidate scoring simulates 200 choices and then 10 × 8 robustness variants per board and throw; this repeated search over candidate releases accounts for 99.64% of all physics rows.</p>
+    </article>
+
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Five-minute self-play benchmark with expanded pipeline timings</h2>
+      <p>A 14-checkpoint run at 200 states per checkpoint took 370.89 seconds (6:10.9), using the notebook’s 10×10 throw grid and 10 training epochs. Physics simulation used 307.87 seconds (83.0%); the 51.07-second pipeline remainder is split below into cache, rollout/search, training evaluation, data preparation, and output categories.</p>
+      <figure>
+        <img src="assets/self_play_performance_detailed_2026-12-13.png" alt="Self-play benchmark time by main category and detailed pipeline category">
+        <figcaption>Run 2026-12-13_perf_benchmark_5min. Left: seconds and share of total runtime. Right: components of the pipeline remainder on a linear seconds scale, with values and shares labelled. Exact measurements are in the <a href="assets/self_play_performance_detailed_2026-12-13.csv">detailed timing table</a>.</figcaption>
+      </figure>
+      <p>The run preserved the notebook’s initial model, seed, 200 states per checkpoint, 10×10 grid, 30% safe-greedy and 10% plain-greedy game fractions, batch size 100, and 10 training epochs; it stopped after 14 of the configured 60 checkpoints. It used a fresh temporary physics cache, which recorded 2,100 misses, no hits, 7,868,000 simulated rows, and 218.4 MB of cache files. Checkpoint 10 took 75 seconds; the other checkpoints took 20–27 seconds each.</p>
+      <table>
+        <thead><tr><th>Timing category</th><th>Time (s)</th><th>Share of run</th><th>Share of pipeline remainder</th></tr></thead>
+        <tbody>
+          <tr><td>Physics backend simulations</td><td>307.874</td><td>83.01%</td><td>—</td></tr>
+          <tr><td>Self-play neural network inference</td><td>5.274</td><td>1.42%</td><td>—</td></tr>
+          <tr><td>Neural network weight updates</td><td>6.674</td><td>1.80%</td><td>—</td></tr>
+          <tr><td>Physics cache hashing and I/O</td><td>32.435</td><td>8.75%</td><td>63.51%</td></tr>
+          <tr><td>Rollout, candidate and feature preparation</td><td>14.115</td><td>3.81%</td><td>27.64%</td></tr>
+          <tr><td>Training cross-entropy evaluation</td><td>1.565</td><td>0.42%</td><td>3.06%</td></tr>
+          <tr><td>Training metric inference</td><td>1.099</td><td>0.30%</td><td>2.15%</td></tr>
+          <tr><td>Training data preparation and metric bookkeeping</td><td>0.933</td><td>0.25%</td><td>1.83%</td></tr>
+          <tr><td>Dataset, checkpoint and metadata writes</td><td>0.878</td><td>0.24%</td><td>1.72%</td></tr>
+          <tr><td>Previous-data retention and assembly</td><td>0.032</td><td>0.01%</td><td>0.06%</td></tr>
+          <tr><td>Remaining run orchestration</td><td>0.008</td><td>&lt;0.01%</td><td>0.02%</td></tr>
+          <tr><td>Initial model loading</td><td>0.003</td><td>&lt;0.01%</td><td>&lt;0.01%</td></tr>
+          <tr><th>Pipeline remainder subtotal</th><th>51.067</th><th>13.77%</th><th>100.00%</th></tr>
+          <tr><th>Total run time</th><th>370.890</th><th>100.00%</th><th>—</th></tr>
+        </tbody>
+      </table>
+      <p>Physics time covers cache-miss calls to the physics backend; game inference covers model forward passes during rollout. The cache category times key hashing and cache reads/writes, while rollout/search preparation is the generation time left after subtracting physics, game inference, and cache operations.</p>
+      <p>Training updates time each batched weight update; cross-entropy evaluation includes its forward pass, and training metric inference covers the separate forward pass used for MSE and R². The remaining training, retention, and file categories time their named functions; the final orchestration category is the unclassified wall-time remainder. The <a href="../../weights/self_play/2026-12-13_perf_benchmark_5min/stats/training_metrics.json">saved training metrics</a> and <a href="../../weights/self_play/2026-12-13_perf_benchmark_5min/run_config.json">run configuration</a> preserve the run details.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2>Scaled self-play training benchmark</h2>
+      <p>A 10-state calibration took 2.1 seconds, and the selected 200-state, three-checkpoint benchmark took 63.9 seconds. Physics simulation used 51.88 seconds (81.2%), self-play inference 1.14 seconds (1.8%), weight updates 0.58 seconds (0.9%), and the remaining pipeline and I/O 10.29 seconds (16.1%).</p>
+      <figure>
+        <img src="assets/self_play_performance_2026-12-13.png" alt="Measured self-play benchmark time by category and training cross-entropy over ten epochs for each checkpoint">
+        <figcaption>Main run: 2026-12-13_perf_benchmark_120s. Left: measured wall time in seconds and share of total. Right: training cross-entropy in nats by epoch. Exact run data; see the <a href="assets/self_play_performance_2026-12-13.csv">category timing table</a>.</figcaption>
+      </figure>
+      <p>The main run kept the notebook's 10×10 throw grid, 10 training epochs, batch size 100, seed, opponent mix, and model settings; it reduced the run to 200 states per checkpoint and three checkpoints. The separate calibration used 10 states and one checkpoint. Both used the existing initial model and produced outputs in their named run directories.</p>
+      <table>
+        <thead><tr><th>Category</th><th>Main run time and share</th><th>Calibration time and share</th></tr></thead>
+        <tbody>
+          <tr><td>Physics backend simulations</td><td>51.88 s (81.2%)</td><td>1.74 s (82.7%)</td></tr>
+          <tr><td>Self-play neural network inference</td><td>1.14 s (1.8%)</td><td>0.03 s (1.3%)</td></tr>
+          <tr><td>Neural network training updates</td><td>0.58 s (0.9%)</td><td>0.01 s (0.3%)</td></tr>
+          <tr><td>Other pipeline and I/O</td><td>10.29 s (16.1%)</td><td>0.33 s (15.7%)</td></tr>
+          <tr><th>Total run time</th><th>63.89 s</th><th>2.11 s</th></tr>
+        </tbody>
+      </table>
+      <p>Instrumentation timed the physics backend only when the cache missed, model inference during game generation, and each batched weight update. The main run made 450 physics backend calls covering 1,686,000 simulation rows, 162 inference calls covering 1,209,600 network rows, and 1,110 training minibatch updates; the physics cache recorded 450 misses and no hits. “Other pipeline and I/O” is the remainder of <code>run_self_play</code>, including candidate and feature preparation, cache work, metric calculation, checkpoint writes, and Python overhead.</p>
+    </article>
+    <!-- Future entries follow the training worklog format: a date, heading, exactly two
+         summary sentences, and an informative figure with a caption. Add supporting
+         measurements or sources where useful. -->
+  </main>
+</body>
+</html>

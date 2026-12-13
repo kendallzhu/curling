@@ -49,6 +49,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 - `self_play_training.py` – Reusable self-play rollout and training code, driven with the initial sequential stage by `self_play_training.ipynb`.
 - `self_play_evaluation.ipynb` – Plots committed self-play training metrics and runs a paired comparison of selected checkpoints against greedy play; summaries go under each run's `stats/` directory and replay data goes to `stats/self_play_evaluation_games.npz`.
 - `self_play_evaluation_viewer.py` – Replays games from the paired self-play evaluation archive.
+- `game_search.py` – Plays configurable model-vs-s-greedy/checkpoint games, uses actual-score greedy for the hammer's final throw as in training, ranks games by summed score-distribution NLL at model turns, and saves a full-forecast CSV plus a top-N replay archive. Open an archive in the full demo with `python demo.py --replay stats/game_search_replays.npz`.
 - `weights/` – Saved model checkpoints. New sequential-training and self-play checkpoints live in `weights/<category>/<run>/checkpoints/`, with run records in `stats/`; each category has a `schema.json` describing every NPZ array. Archived legacy weights are kept under `weights/old/`.
 - `datasets/` – Checked-in value-network shards. Loading concatenates `raw_inputs` and refits the normalizer.
 - `scratch/nn_scratch_old.ipynb` – Older neural-network scratch notebook.

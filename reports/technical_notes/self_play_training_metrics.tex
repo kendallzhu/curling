@@ -1,0 +1,106 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{hyperref}
+\usepackage{xurl}
+\definecolor{navy}{HTML}{17324D}
+\definecolor{teal}{HTML}{187A78}
+\definecolor{muted}{HTML}{667085}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal}
+\pagestyle{plain}
+\title{\vspace{-1.6em}\color{navy}\Large Self-Play Training Metrics: Cross Entropy, MSE, and $R^2$}
+\author{Curling model training technical note}
+\date{13 December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.2em}
+
+\noindent\textbf{Purpose.} This note documents the three metrics recorded by the self-play training loop. It follows the implementation in \texttt{self\_play\_training.py}, the categorical score targets in \texttt{sequential\_training.py}, and the score-network prediction in \texttt{curling\_nn.py}.
+
+\section*{1. Targets and predictions}
+For each training row $i$, let $y_i$ be the actual final score differential for team 0. It is an integer in $\{-n,\ldots,n\}$, where $n$ is the number of stones per side. The network emits one logit $z_{i,k}$ for each score class $k\in\{-n,\ldots,n\}$. Softmax turns these logits into a categorical distribution:
+\[
+ p_{i,k}=\frac{\exp(z_{i,k})}{\sum_{j=-n}^{n}\exp(z_{i,j})}.
+\]
+The training target is one-hot: $t_{i,k}=1$ if $y_i=k$, and $0$ otherwise. The scalar score prediction used by the regression-style metrics is the distribution's expected score,
+\[
+ \widehat y_i=\mathbb{E}[Y_i\mid x_i]=\sum_{k=-n}^{n} k\,p_{i,k}.
+\]
+Thus the model predicts a distribution over discrete score outcomes, while $\widehat y_i$ summarizes that distribution as one real-valued score.
+
+\section*{2. Cross entropy}
+For a training set of $M$ rows, the reported cross entropy is the mean categorical negative log likelihood:
+\[
+ \mathrm{CE}=-\frac{1}{M}\sum_{i=1}^{M}\sum_{k=-n}^{n}
+ t_{i,k}\log\!\left(\operatorname{clip}(p_{i,k},10^{-7},1-10^{-7})\right).
+\]
+Since each target is one-hot, this is equivalently
+\[
+ \mathrm{CE}=-\frac{1}{M}\sum_{i=1}^{M}
+ \log\!\left(\operatorname{clip}(p_{i,y_i},10^{-7},1-10^{-7})\right).
+\]
+It measures the probability the model assigns to the observed score class. Lower is better; assigning very little probability to the actual score incurs a large penalty. The clipping bounds are applied in the implementation before taking logarithms for numerical stability.
+
+\section*{3. Mean squared error}
+MSE compares the observed score with the predicted expected score:
+\[
+ \mathrm{MSE}=\frac{1}{M}\sum_{i=1}^{M}(y_i-\widehat y_i)^2.
+\]
+Its units are squared score-differential units. Lower is better. Unlike cross entropy, MSE does not directly measure the probability assigned to the observed class; it measures only the distance between the observed score and the distribution's mean.
+
+\section*{4. Coefficient of determination ($R^2$)}
+Let $\bar y=M^{-1}\sum_i y_i$. The reported coefficient of determination is
+\[
+ R^2=1-\frac{\sum_{i=1}^{M}(y_i-\widehat y_i)^2}
+                 {\sum_{i=1}^{M}(y_i-\bar y)^2}.
+\]
+The denominator is the total sum of squares (TSS), the squared error from predicting the training-set mean for every row. $R^2=1$ means zero squared prediction error; $R^2=0$ matches that mean-score baseline; and $R^2<0$ means the predictions have greater squared error than the baseline. If TSS is zero because all target scores are identical, the implementation records $R^2$ as \texttt{None}.
+
+For a fixed set of rows, $R^2$ and MSE contain the same squared-error information:
+\[
+ R^2=1-\frac{M\,\mathrm{MSE}}{\mathrm{TSS}}.
+\]
+The normalization by TSS makes $R^2$ relative to the variability of the target scores; MSE remains in squared score units.
+
+\section*{5. How to read the metrics together}
+Cross entropy evaluates the probability of the realized categorical outcome, so it responds to the distribution's confidence and allocation of probability across classes. MSE and $R^2$ evaluate the expected-score summary, so two different distributions with the same mean receive identical values for those two metrics. The metrics therefore describe different aspects of the prediction and need not move together.
+
+Figure~\ref{fig:example} illustrates one row with five possible scores. The actual score is $+1$, whose probability determines that row's cross-entropy contribution; the expected score $+0.4$ is compared with the actual score by MSE and by the numerator of $R^2$. An individual row alone does not define $R^2$, which uses the target mean and sums over the full dataset.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1.15cm,y=3.2cm, every node/.style={font=\small}]
+  \draw[->,thick] (-2.65,0) -- (2.8,0) node[right] {score class $k$};
+  \draw[->,thick] (-2.55,0) -- (-2.55,0.56) node[above] {$p_k$};
+  \foreach \x/\p in {-2/0.05,-1/0.15,0/0.25,1/0.45,2/0.10} {
+    \ifnum\x=1
+      \draw[fill=red!20,draw=red!75!black,very thick] (\x-0.24,0) rectangle (\x+0.24,\p);
+    \else
+      \draw[fill=teal!70,draw=teal] (\x-0.24,0) rectangle (\x+0.24,\p);
+    \fi
+    \node[below=3pt] at (\x,0) {$\x$};
+    \node[above=2pt] at (\x,\p) {\scriptsize \p};
+  }
+  \draw[navy,thick] (0.4,0) -- (0.4,0.34);
+  \fill[navy] (0.4,0.34) circle (1.5pt);
+\end{tikzpicture}
+\caption{Illustrative categorical score distribution. The red outlined bar marks actual score $y=+1$ (probability $0.45$); the blue line marks expected score $\widehat y=+0.4$. For this row, cross entropy uses $-\log(0.45)$, whereas the squared residual used by MSE and $R^2$ is $(1-0.4)^2$.}
+\label{fig:example}
+\end{figure}
+
+\section*{6. Evaluation scope in the current training loop}
+After each training iteration, the loop computes all three metrics on the complete training data passed to that iteration. They are training-set diagnostics, not held-out validation metrics, so they describe fit to the rows used for training and should not by themselves be read as estimates of generalization performance. In the self-play workflow, the rows may include newly generated examples and retained examples from the previous iteration.
+
+\section*{Implementation references}
+\begin{itemize}
+  \item \path{self_play_training.py}: computes cross entropy, expected-score residuals, MSE, and $R^2$ after each iteration.
+  \item Supporting definitions: \path{sequential_training.py} maps labels to score classes; \path{nn.py} implements cross entropy; \path{curling_nn.py} computes expected score.
+\end{itemize}
+
+\end{document}
