@@ -1,0 +1,108 @@
+{
+  "run": "back_to_beginning_v2",
+  "checkpoint": "m_50.npz",
+  "parameters": {
+    "num_states": 200,
+    "seed": 2026,
+    "grid_size": [
+      10,
+      10,
+      4
+    ],
+    "max_stones": 10,
+    "parity_start_turn": 0,
+    "parity_model_turns": {
+      "odd": [
+        1,
+        3,
+        5,
+        7,
+        9
+      ],
+      "even": [
+        2,
+        4,
+        6,
+        8
+      ]
+    }
+  },
+  "elapsed_seconds_for_all_runs": 295.36303494501044,
+  "results": [
+    {
+      "run": "back_to_beginning_v2",
+      "group": "model_turn_7",
+      "model_team": 0,
+      "num_states": 100,
+      "average_model_score": -1.59,
+      "average_greedy_score": -1.6,
+      "average_advantage": 0.01,
+      "advantage_standard_error": 0.14529315541380816,
+      "advantage_ci95_low": -0.27477458461106397,
+      "advantage_ci95_high": 0.294774584611064,
+      "win_rate": 0.33,
+      "tie_rate": 0.45,
+      "loss_rate": 0.22
+    },
+    {
+      "run": "back_to_beginning_v2",
+      "group": "model_turn_9",
+      "model_team": 0,
+      "num_states": 100,
+      "average_model_score": -1.69,
+      "average_greedy_score": -1.6,
+      "average_advantage": -0.09,
+      "advantage_standard_error": 0.1279954228979626,
+      "advantage_ci95_low": -0.34087102888000664,
+      "advantage_ci95_high": 0.16087102888000668,
+      "win_rate": 0.25,
+      "tie_rate": 0.51,
+      "loss_rate": 0.24
+    },
+    {
+      "run": "back_to_beginning_v2",
+      "group": "model_turn_8",
+      "model_team": 1,
+      "num_states": 100,
+      "average_model_score": 1.31,
+      "average_greedy_score": 1.51,
+      "average_advantage": -0.2,
+      "advantage_standard_error": 0.13408876902931868,
+      "advantage_ci95_low": -0.46281398729746465,
+      "advantage_ci95_high": 0.06281398729746462,
+      "win_rate": 0.16,
+      "tie_rate": 0.61,
+      "loss_rate": 0.23
+    },
+    {
+      "run": "back_to_beginning_v2",
+      "group": "model_odd_turns",
+      "model_team": 0,
+      "num_states": 100,
+      "average_model_score": -2.42,
+      "average_greedy_score": -2.29,
+      "average_advantage": -0.13,
+      "advantage_standard_error": 0.17387735140993302,
+      "advantage_ci95_low": -0.4707996087634687,
+      "advantage_ci95_high": 0.2107996087634687,
+      "win_rate": 0.38,
+      "tie_rate": 0.12,
+      "loss_rate": 0.5
+    },
+    {
+      "run": "back_to_beginning_v2",
+      "group": "model_even_turns",
+      "model_team": 1,
+      "num_states": 100,
+      "average_model_score": 2.73,
+      "average_greedy_score": 1.44,
+      "average_advantage": 1.29,
+      "advantage_standard_error": 0.21048045087850845,
+      "advantage_ci95_low": 0.8774583162781235,
+      "advantage_ci95_high": 1.7025416837218765,
+      "win_rate": 0.6,
+      "tie_rate": 0.25,
+      "loss_rate": 0.15
+    }
+  ]
+}

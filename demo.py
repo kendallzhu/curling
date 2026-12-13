@@ -15,8 +15,9 @@ from presets import (
     demo_collisions_sheet_states,
     guard_sheet_states,
 )
-from state import empty_board
+from state import empty_board, take_sheet_states
 from self_play_policy import DEFAULT_ROBUST_TOP_FRACTION, safe_greedy_throw_policy
+from throw_projection import run_throw_projection
 
 STONES_PER_SIDE = 5
 from user_interface import (
@@ -189,6 +190,8 @@ if __name__ == "__main__":
 
     lag_tracker = LagTracker()
     has_state_changed = True
+    projection_source_sheet = None
+    projection_throw_signature = None
 
     while True:
         start_time = time.time()
@@ -213,7 +216,48 @@ if __name__ == "__main__":
             ):
                 break
 
-        render_sheet(screen, next_sheet_states.get_sheet(constants.ui_sim_index))
+        if next_sheet_states.is_any_stone_moving():
+            ui_state.throw_projection = None
+        elif (
+            ui_state.dragging_angle
+            or ui_state.dragging_speed
+        ):
+            ui_state.throw_projection = None
+        else:
+            next_team_to_play = int(
+                next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
+            )
+            projection_sheet = take_sheet_states(
+                next_sheet_states, np.array([constants.ui_sim_index])
+            )
+            throw = ui_state.to_next_throw(next_team_to_play)
+            throw_signature = (
+                throw.angle_deg,
+                throw.speed,
+                throw.turn,
+                throw.y_val,
+                throw.team,
+            )
+            board_is_unchanged = (
+                projection_source_sheet is not None
+                and projection_sheet == projection_source_sheet
+            )
+            if (
+                ui_state.throw_projection is None
+                or throw_signature != projection_throw_signature
+                or not board_is_unchanged
+            ):
+                ui_state.throw_projection = run_throw_projection(
+                    projection_sheet, throw
+                )
+                projection_source_sheet = copy.deepcopy(projection_sheet)
+                projection_throw_signature = throw_signature
+
+        render_sheet(
+            screen,
+            next_sheet_states.get_sheet(constants.ui_sim_index),
+            projection=ui_state.throw_projection,
+        )
         render_ui(
             screen,
             ui_state,

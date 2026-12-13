@@ -199,11 +199,22 @@ def separate_overlapping_stones(sheet_states: SheetStates) -> SheetStates:
 def run_to_next_collision_or_stop(
     sheet_states: SheetStates,
     max_frame_time: float,
-) -> tuple[np.ndarray, SheetStates]:
+    *,
+    capture_events: bool = False,
+):
+    """Advance the simulation, optionally recording colliding stone indices.
+
+    When requested, the event array has shape ``(num_sims, 2)`` and contains
+    ``-1`` for both entries when this step did not produce a collision.
+    """
     separate_overlapping_stones(sheet_states)
     num_sims_total = sheet_states.velocities.v.shape[0]
+    collision_pairs = (
+        np.full((num_sims_total, 2), -1, dtype=np.intp) if capture_events else None
+    )
     if sheet_states.x.shape[1] == 0:
-        return np.zeros((num_sims_total, 1)), sheet_states
+        result = (np.zeros((num_sims_total, 1)), sheet_states)
+        return (*result, collision_pairs) if capture_events else result
 
     sim_done_mask = np.max(sheet_states.velocities.v, axis=1) > 0
     v = sheet_states.velocities.v[sim_done_mask, :]
@@ -287,6 +298,10 @@ def run_to_next_collision_or_stop(
     ]
     idx1 = first_collision_index[sims_with_collisions]
     idx2 = second_collision_index[sims_with_collisions]
+    if capture_events:
+        active_sim_indices = np.flatnonzero(sim_done_mask)
+        collision_pairs[active_sim_indices[sims_with_collisions], 0] = idx1
+        collision_pairs[active_sim_indices[sims_with_collisions], 1] = idx2
     collision_results = apply_collision(
         x1=x[sims_with_collisions, idx1],
         y1=y[sims_with_collisions, idx1],
@@ -309,7 +324,23 @@ def run_to_next_collision_or_stop(
 
     all_times = np.ones((num_sims_total, 1)) * max_frame_time
     all_times[sim_done_mask, :] = time_to_next_event
-    return all_times, sheet_states
+    result = (all_times, sheet_states)
+    return (*result, collision_pairs) if capture_events else result
+
+
+def run_to_next_collision_or_stop_with_events(
+    sheet_states: SheetStates,
+    max_frame_time: float,
+) -> tuple[np.ndarray, SheetStates, np.ndarray]:
+    """Advance and also return the colliding stone indices for each sim.
+
+    The event array has shape ``(num_sims, 2)`` and contains ``-1`` for both
+    entries when this step did not produce a collision. The default fast API
+    does not allocate this array.
+    """
+    return run_to_next_collision_or_stop(
+        sheet_states=sheet_states, max_frame_time=max_frame_time, capture_events=True
+    )
 
 
 def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> SheetStates:

@@ -37,6 +37,36 @@ TURN_LABELS = {1: "Clockwise", -1: "Counter", 0: "No Spin"}
 TURN_COLOURS = {1: (160, 80, 80), -1: (80, 80, 160), 0: (80, 80, 80)}
 
 
+def _draw_dashed_path(surface, points, color, *, dash_length=12, gap_length=8):
+    drawing_dash = True
+    pattern_remaining = dash_length
+    for first, second in zip(points, points[1:]):
+        x1, y1 = first
+        x2, y2 = second
+        dx, dy = x2 - x1, y2 - y1
+        segment_length = math.hypot(dx, dy)
+        if segment_length <= 0:
+            continue
+        travelled = 0.0
+        while travelled < segment_length:
+            step = min(pattern_remaining, segment_length - travelled)
+            if drawing_dash and step > 0:
+                start_t = travelled / segment_length
+                end_t = (travelled + step) / segment_length
+                pygame.draw.line(
+                    surface,
+                    color,
+                    (round(x1 + start_t * dx), round(y1 + start_t * dy)),
+                    (round(x1 + end_t * dx), round(y1 + end_t * dy)),
+                    2,
+                )
+            travelled += step
+            pattern_remaining -= step
+            if pattern_remaining <= 1e-9:
+                drawing_dash = not drawing_dash
+                pattern_remaining = dash_length if drawing_dash else gap_length
+
+
 def normalize(value, min, max):
     return (value - min) / (max - min)
 
@@ -61,6 +91,7 @@ class UIState:
     last_perturbation_offset_deg: float | None = None
     last_perturbation_speed_offset: float = 0.0
     last_perturbation_probability: float | None = None
+    throw_projection: object | None = None
 
     def to_next_throw(self, team: int) -> Throw:
         return Throw(
@@ -71,7 +102,7 @@ class UIState:
         )
 
 
-def render_sheet(surface: pygame.Surface, state: SheetState) -> None:
+def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) -> None:
     sw, sh = surface.get_size()
     half_h = sh // 2
     scale = min(sw / (SHEET_W_M / 2), half_h / SHEET_H_M)
@@ -125,6 +156,42 @@ def render_sheet(surface: pygame.Surface, state: SheetState) -> None:
                     1,
                 )
 
+        if projection is not None:
+            sheet_rect = pygame.Rect(
+                ox, oy, int(half_w * scale), int(SHEET_H_M * scale)
+            )
+            previous_clip = surface.get_clip()
+            surface.set_clip(sheet_rect)
+
+            def clip_segment_to_half(first, second):
+                x1, y1 = first
+                x2, y2 = second
+                dx = x2 - x1
+                if dx == 0:
+                    if x_offset_m <= x1 <= x_offset_m + half_w:
+                        return first, second
+                    return None
+                t1 = (x_offset_m - x1) / dx
+                t2 = (x_offset_m + half_w - x1) / dx
+                start_t = max(0.0, min(t1, t2))
+                end_t = min(1.0, max(t1, t2))
+                if start_t > end_t:
+                    return None
+                return (
+                    (x1 + start_t * dx, y1 + start_t * (y2 - y1)),
+                    (x1 + end_t * dx, y1 + end_t * (y2 - y1)),
+                )
+
+            for path in projection.paths:
+                line_color = TEAM_0_COLOR if path.team == 0 else TEAM_1_COLOR
+                _draw_dashed_path(
+                    surface,
+                    [to_px(*point) for point in path.line_points],
+                    line_color,
+                )
+
+            surface.set_clip(previous_clip)
+
         # Stones
         r = max(2, int(STONE_RADIUS_M * scale))
         for stone in state.stones:
@@ -144,6 +211,46 @@ def render_sheet(surface: pygame.Surface, state: SheetState) -> None:
                 pygame.draw.line(
                     surface, (60, 60, 60), (hx1, hy1), (hx2, hy2), max(2, r // 3)
                 )
+
+        if projection is not None:
+            sheet_rect = pygame.Rect(
+                ox, oy, int(half_w * scale), int(SHEET_H_M * scale)
+            )
+            previous_clip = surface.get_clip()
+            surface.set_clip(sheet_rect)
+            for collision in projection.collisions:
+                clipped_centers = clip_segment_to_half(
+                    collision.first_center, collision.second_center
+                )
+                if clipped_centers is not None:
+                    first_px = to_px(*clipped_centers[0])
+                    second_px = to_px(*clipped_centers[1])
+                    pygame.draw.line(
+                        surface, (245, 245, 245), first_px, second_px, 5
+                    )
+                    pygame.draw.line(
+                        surface, (25, 25, 25), first_px, second_px, 3
+                    )
+                x_m, y_m = collision.contact_point
+                if x_offset_m <= x_m <= x_offset_m + half_w:
+                    contact_px = to_px(x_m, y_m)
+                    arm = max(3, int(scale * 0.07))
+                    for color, width in (((245, 245, 245), 5), ((15, 15, 15), 3)):
+                        pygame.draw.line(
+                            surface,
+                            color,
+                            (contact_px[0] - arm, contact_px[1] - arm),
+                            (contact_px[0] + arm, contact_px[1] + arm),
+                            width,
+                        )
+                        pygame.draw.line(
+                            surface,
+                            color,
+                            (contact_px[0] - arm, contact_px[1] + arm),
+                            (contact_px[0] + arm, contact_px[1] - arm),
+                            width,
+                        )
+            surface.set_clip(previous_clip)
 
     surface.fill((160, 180, 210))
     draw_half(0.0, 0)
@@ -658,7 +765,27 @@ def handle_mouse_input(
             ui_state.turn_val = {1: -1, -1: 1, 0: 1}[ui_state.turn_val]
 
     elif event.type == pygame.MOUSEBUTTONUP:
-        # Stop dragging on mouse up
+        if ui_state.dragging_angle or ui_state.dragging_speed:
+            mx, my = getattr(event, "pos", pygame.mouse.get_pos())
+            _, _, _, _, (ax, ay, aw), (sx, sy, sw_), _ = draw_panel(
+                screen,
+                ui_state.angle_val,
+                ui_state.speed_val,
+                ui_state.turn_val,
+                score,
+                ui_state.bot_throw,
+                ui_state.bot_throw_v,
+                bot_v_score_probabilities=ui_state.bot_v_score_probabilities,
+                bot_v_score_team=ui_state.bot_v_score_team,
+                bot_throw_safe=ui_state.bot_throw_safe,
+            )
+            if ui_state.dragging_angle:
+                t = max(0.0, min(1.0, (mx - ax) / aw))
+                ui_state.angle_val = denormalize(t, min_release_angle, max_release_angle)
+            if ui_state.dragging_speed:
+                t = max(0.0, min(1.0, (mx - sx) / sw_))
+                ui_state.speed_val = denormalize(t, min_release_speed, max_release_speed)
+        # Stop dragging on mouse up after applying its final position.
         ui_state.dragging_angle = False
         ui_state.dragging_speed = False
 
