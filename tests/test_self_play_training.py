@@ -60,7 +60,7 @@ def test_generate_training_batch_should_return_expected_rows_and_scores():
     assert np.all(np.abs(data.final_scores) <= config.num_stones_per_side)
 
 
-def test_generate_training_batch_should_split_games_by_opponent(monkeypatch):
+def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
     config = replace(
         CONFIG,
         num_states=10,
@@ -68,24 +68,53 @@ def test_generate_training_batch_should_split_games_by_opponent(monkeypatch):
         model_vs_plain_greedy_game_fraction=0.1,
     )
     model, normalizer = _untrained_model()
-    games = {}
-    rows = {}
-    real_batch = sp.generate_model_vs_greedy_batch
+    group_summary = {}
+    expected_rows = []
+    real_make_groups = sp._make_training_rollout_groups
 
-    def spy(*args, opponent, num_games, **kwargs):
-        games[opponent] = num_games
-        batch = real_batch(*args, opponent=opponent, num_games=num_games, **kwargs)
-        rows[opponent] = batch.final_scores.size
-        return batch
+    def make_groups_spy(*, config, rng):
+        groups = real_make_groups(config=config, rng=rng)
+        group_summary["self_play"] = sum(
+            group.current.x.shape[0]
+            for group in groups
+            if group.team0_policy == group.team1_policy == "model"
+        )
+        group_summary["safe_greedy"] = sum(
+            group.current.x.shape[0]
+            for group in groups
+            if "safe_greedy" in (group.team0_policy, group.team1_policy)
+        )
+        group_summary["greedy"] = sum(
+            group.current.x.shape[0]
+            for group in groups
+            if "greedy" in (group.team0_policy, group.team1_policy)
+            and "safe_greedy" not in (group.team0_policy, group.team1_policy)
+        )
+        expected_rows.append(sum(
+            group.current.x.shape[0]
+            for group in groups if group.team0_policy == "model"
+        ))
+        return groups
 
-    monkeypatch.setattr(sp, "generate_model_vs_greedy_batch", spy)
+    physics_batch_rows = []
+    real_physics = sp.physics.run_until_stopping
+
+    def physics_spy(*, sheet_states):
+        physics_batch_rows.append(sheet_states.x.shape[0])
+        return real_physics(sheet_states=sheet_states)
+
+    monkeypatch.setattr(sp, "_make_training_rollout_groups", make_groups_spy)
+    monkeypatch.setattr(sp.physics, "run_until_stopping", physics_spy)
 
     data = sp.generate_training_batch(
         model, normalizer, config=config, rng=np.random.default_rng(2)
     )
 
-    assert games == {"safe_greedy": 3, "greedy": 1}
-    assert data.final_scores.shape == (6 * BOARDS_PER_GAME + sum(rows.values()),)
+    assert group_summary == {"self_play": 6, "safe_greedy": 3, "greedy": 1}
+    assert physics_batch_rows == [80, 80, 10, 80, 80, 10]
+    assert data.final_scores.shape == (expected_rows[0],)
+    np.testing.assert_array_equal(data.num_thrown, np.full(expected_rows[0], 9))
+    assert data.row_selection == "model_afterstates_v1"
 
 
 @pytest.mark.parametrize("opponent", ["safe_greedy", "greedy"])
@@ -114,6 +143,24 @@ def test_self_play_keeps_afterstates_for_both_teams():
     np.testing.assert_array_equal(data.num_thrown, [7, 7, 8, 8, 9, 9])
     np.testing.assert_array_equal(data.final_scores[:2], data.final_scores[2:4])
     np.testing.assert_array_equal(data.final_scores[:2], data.final_scores[4:6])
+
+
+@pytest.mark.parametrize("opponent", ["safe", "plain"])
+def test_batched_greedy_games_keep_only_model_afterstates(opponent):
+    config = replace(
+        CONFIG, start_turn=6,
+        model_vs_greedy_game_fraction=float(opponent == "safe"),
+        model_vs_plain_greedy_game_fraction=float(opponent == "plain"),
+    )
+    model, normalizer = _untrained_model()
+
+    data = sp.generate_training_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(4)
+    )
+
+    np.testing.assert_array_equal(data.num_thrown, [7, 9, 8])
+    assert data.final_scores[0] == data.final_scores[1]
+    assert data.row_selection == "model_afterstates_v1"
 
 
 def test_model_vs_greedy_can_have_no_model_throws_for_one_seat():

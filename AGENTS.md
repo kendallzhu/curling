@@ -36,3 +36,18 @@
   argument-shape, and integration errors that isolated tests may miss.
 
   Keep changes focused and preserve unrelated user work.
+
+## Worklog ordering
+
+Keep cumulative worklogs in reverse chronological order, with the newest entry at the top. When
+entries share a date, place the most recently added entry before older entries from that date.
+
+## Self-play training worklog
+
+After every self-play training run and every change to the training process, update the single
+cumulative worklog at `reports/worklogs/self_play_training.html` before finishing the task. Add a
+dated entry rather than creating a separate worklog file for that date. Each entry must begin with
+a concise, exactly two-sentence summary and include an informative plot that shows the run's
+results or illustrates the process change. Put plot assets under `reports/worklogs/assets/`, label
+axes and units, and identify the run or data source; mark estimates clearly when exact data is not
+available. Keep the HTML worklog readable in Chromium.

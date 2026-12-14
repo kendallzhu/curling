@@ -90,6 +90,148 @@ DEFAULT_THROW_PERTURBATIONS = ThrowPerturbations(
 )
 
 
+@dataclass
+class RobustThrowSelectionBatch:
+    """Prepared perturbation simulations for a robust throw selection."""
+
+    sheet_states: SheetStates
+    candidate_throws: Throws
+    scores: np.ndarray
+    top_candidates: np.ndarray
+    candidate_indices: np.ndarray
+    selected_exact_scores: np.ndarray
+    noisy_throws: Throws
+    noisy_states: SheetStates
+    probabilities: np.ndarray
+    exact_offset: int
+    perturbed_probabilities: np.ndarray
+    num_selected: int
+    num_sims: int
+
+
+def prepare_robust_throw_selection(
+    *,
+    sheet_states: SheetStates,
+    candidate_throws: Throws,
+    exact_scores: np.ndarray,
+    perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
+    top_fraction: float = 0.05,
+) -> RobustThrowSelectionBatch:
+    """Prepare the non-exact outcome rows without running their simulations.
+
+    Callers that have several independent throw searches can concatenate the
+    returned ``noisy_states`` and ``noisy_throws`` arrays, simulate them once,
+    then pass each result slice to :func:`finish_robust_throw_selection`.
+    """
+    num_sims = sheet_states.x.shape[0]
+    if num_sims == 0:
+        raise ValueError("robust selection batches require at least one state")
+    if candidate_throws.angle_deg.size % num_sims:
+        raise ValueError("candidate throws must contain the same count for every state")
+    if not 0 < top_fraction <= 1:
+        raise ValueError("top_fraction must be in (0, 1]")
+
+    num_candidates = candidate_throws.angle_deg.size // num_sims
+    scores = np.asarray(exact_scores).reshape(num_candidates, num_sims)
+    num_selected = max(1, math.ceil(num_candidates * top_fraction))
+    top_candidates = np.argsort(scores, axis=0)[-num_selected:]
+    sim_indices = np.broadcast_to(np.arange(num_sims), top_candidates.shape)
+    candidate_indices = (top_candidates * num_sims + sim_indices).ravel()
+    selected_exact_scores = scores[top_candidates, sim_indices].ravel()
+
+    probabilities = np.asarray(perturbations.probabilities)
+    exact_offset = int(perturbations.exact_outcome_indices()[0])
+    perturbed_angles = np.delete(
+        np.asarray(perturbations.angle_offsets_deg), exact_offset
+    )
+    perturbed_speeds = np.delete(
+        np.asarray(perturbations.speed_offsets), exact_offset
+    )
+    perturbed_probabilities = np.delete(probabilities, exact_offset)
+    num_perturbed = perturbed_probabilities.size
+    repeated_indices = np.repeat(candidate_indices, num_perturbed)
+    noisy_throws = Throws(
+        angle_deg=candidate_throws.angle_deg[repeated_indices]
+        + np.tile(perturbed_angles, candidate_indices.size),
+        speed=candidate_throws.speed[repeated_indices]
+        + np.tile(perturbed_speeds, candidate_indices.size),
+        turn=candidate_throws.turn[repeated_indices],
+        team=candidate_throws.team[repeated_indices],
+    )
+    noisy_states = take_sheet_states(
+        sheet_states, np.repeat(sim_indices.ravel(), num_perturbed)
+    )
+    return RobustThrowSelectionBatch(
+        sheet_states=sheet_states,
+        candidate_throws=candidate_throws,
+        scores=scores,
+        top_candidates=top_candidates,
+        candidate_indices=candidate_indices,
+        selected_exact_scores=selected_exact_scores,
+        noisy_throws=noisy_throws,
+        noisy_states=noisy_states,
+        probabilities=probabilities,
+        exact_offset=exact_offset,
+        perturbed_probabilities=perturbed_probabilities,
+        num_selected=num_selected,
+        num_sims=num_sims,
+    )
+
+
+def finish_robust_throw_selection(
+    prepared: RobustThrowSelectionBatch,
+    noisy_scores: np.ndarray,
+    *,
+    randomly_pick_between_top_n: int = 2,
+    random_candidates_must_be_within: float = 0.1,
+    rng: np.random.Generator | None = None,
+    temperature: float | None = None,
+) -> tuple[Throws, np.ndarray, np.ndarray]:
+    """Finish a prepared robust search from its simulated perturbed scores."""
+    if randomly_pick_between_top_n < 1:
+        raise ValueError("randomly_pick_between_top_n must be >= 1")
+    if temperature is not None and temperature <= 0:
+        raise ValueError("temperature must be positive")
+    if rng is None:
+        rng = np.random.default_rng()
+
+    num_perturbed = prepared.perturbed_probabilities.size
+    noisy_scores = np.asarray(noisy_scores).reshape(
+        prepared.candidate_indices.size, num_perturbed
+    )
+    weighted_scores = (
+        prepared.probabilities[prepared.exact_offset]
+        * prepared.selected_exact_scores
+        + noisy_scores @ prepared.perturbed_probabilities
+    ).reshape(prepared.num_selected, prepared.num_sims)
+    cols = np.arange(prepared.num_sims)
+    if temperature is None:
+        n_pick = min(randomly_pick_between_top_n, prepared.num_selected)
+        order = np.argsort(weighted_scores, axis=0)[-n_pick:]
+        top_values = weighted_scores[order, cols]
+        eligible = top_values >= top_values.max(axis=0) - random_candidates_must_be_within
+        keys = np.where(eligible, rng.random(eligible.shape), -1.0)
+        winners = order[keys.argmax(axis=0), cols]
+    else:
+        logits = weighted_scores / temperature
+        winners = (logits + rng.gumbel(size=logits.shape)).argmax(axis=0)
+    chosen = (
+        prepared.top_candidates[winners, np.arange(prepared.num_sims)]
+        * prepared.num_sims
+        + np.arange(prepared.num_sims)
+    )
+    return (
+        Throws(
+            angle_deg=prepared.candidate_throws.angle_deg[chosen],
+            speed=prepared.candidate_throws.speed[chosen],
+            turn=prepared.candidate_throws.turn[chosen],
+            team=prepared.candidate_throws.team[chosen],
+        ),
+        prepared.scores.ravel()[chosen],
+        weighted_scores[winners, np.arange(prepared.num_sims)],
+    )
+
+
 def perturb_throws(
     throws: Throws,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
@@ -147,75 +289,24 @@ def _select_robust_throws_and_scores(
     set, instead samples among all selected candidates with probability
     proportional to exp((value - best) / temperature).
     """
-    if randomly_pick_between_top_n < 1:
-        raise ValueError("randomly_pick_between_top_n must be >= 1")
-    if temperature is not None and temperature <= 0:
-        raise ValueError("temperature must be positive")
-    if rng is None:
-        rng = np.random.default_rng()
     num_sims = sheet_states.x.shape[0]
     if num_sims == 0:
         return Throws(*(np.array([]) for _ in range(4))), np.array([]), np.array([])
-    if candidate_throws.angle_deg.size % num_sims:
-        raise ValueError("candidate throws must contain the same count for every state")
-    if not 0 < top_fraction_to_perturb <= 1:
-        raise ValueError("top_fraction must be in (0, 1]")
-
-    num_candidates = candidate_throws.angle_deg.size // num_sims
-    scores = np.asarray(exact_scores).reshape(num_candidates, num_sims)
-    num_selected = max(1, math.ceil(num_candidates * top_fraction_to_perturb))
-    top_candidates = np.argsort(scores, axis=0)[-num_selected:]
-    sim_indices = np.broadcast_to(np.arange(num_sims), top_candidates.shape)
-    candidate_indices = (top_candidates * num_sims + sim_indices).ravel()
-    selected_exact_scores = scores[top_candidates, sim_indices].ravel()
-
-    probabilities = np.asarray(perturbations.probabilities)
-    exact_offset = int(perturbations.exact_outcome_indices()[0])
-    perturbed_angles = np.delete(np.asarray(perturbations.angle_offsets_deg), exact_offset)
-    perturbed_speeds = np.delete(np.asarray(perturbations.speed_offsets), exact_offset)
-    perturbed_probabilities = np.delete(probabilities, exact_offset)
-    num_perturbed = perturbed_probabilities.size
-    repeated_indices = np.repeat(candidate_indices, num_perturbed)
-    noisy_throws = Throws(
-        angle_deg=candidate_throws.angle_deg[repeated_indices]
-        + np.tile(perturbed_angles, candidate_indices.size),
-        speed=candidate_throws.speed[repeated_indices]
-        + np.tile(perturbed_speeds, candidate_indices.size),
-        turn=candidate_throws.turn[repeated_indices],
-        team=candidate_throws.team[repeated_indices],
+    prepared = prepare_robust_throw_selection(
+        sheet_states=sheet_states,
+        candidate_throws=candidate_throws,
+        exact_scores=exact_scores,
+        perturbations=perturbations,
+        top_fraction=top_fraction_to_perturb,
     )
-    noisy_states = take_sheet_states(
-        sheet_states, np.repeat(sim_indices.ravel(), num_perturbed)
-    )
-    noisy_scores = scoring_function(noisy_states, noisy_throws).reshape(
-        candidate_indices.size, num_perturbed
-    )
-    weighted_scores = (
-        probabilities[exact_offset] * selected_exact_scores
-        + noisy_scores @ perturbed_probabilities
-    ).reshape(num_selected, num_sims)
-    cols = np.arange(num_sims)
-    if temperature is None:
-        n_pick = min(randomly_pick_between_top_n, num_selected)
-        order = np.argsort(weighted_scores, axis=0)[-n_pick:]
-        top_values = weighted_scores[order, cols]
-        eligible = top_values >= top_values.max(axis=0) - random_candidates_must_be_within
-        keys = np.where(eligible, rng.random(eligible.shape), -1.0)
-        winners = order[keys.argmax(axis=0), cols]
-    else:
-        # Gumbel-max sampling is an exact draw from softmax(value / temperature).
-        logits = weighted_scores / temperature
-        winners = (logits + rng.gumbel(size=logits.shape)).argmax(axis=0)
-    chosen = top_candidates[winners, np.arange(num_sims)] * num_sims + np.arange(num_sims)
-    return (
-        Throws(
-            angle_deg=candidate_throws.angle_deg[chosen],
-            speed=candidate_throws.speed[chosen],
-            turn=candidate_throws.turn[chosen],
-            team=candidate_throws.team[chosen],
-        ),
-        scores.ravel()[chosen],
-        weighted_scores[winners, np.arange(num_sims)],
+    noisy_scores = scoring_function(prepared.noisy_states, prepared.noisy_throws)
+    return finish_robust_throw_selection(
+        prepared,
+        noisy_scores,
+        randomly_pick_between_top_n=randomly_pick_between_top_n,
+        random_candidates_must_be_within=random_candidates_must_be_within,
+        rng=rng,
+        temperature=temperature,
     )
 
 

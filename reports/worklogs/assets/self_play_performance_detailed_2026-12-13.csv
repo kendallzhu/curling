@@ -1,0 +1,14 @@
+category,seconds,share_of_total_percent,share_of_pipeline_remainder_percent,group,timing_scope
+Physics backend simulations,307.873989,83.0096,,primary workload,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Self-play neural network inference,5.274034,1.4220,,primary workload,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Neural network weight updates,6.674209,1.7995,,primary workload,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Physics cache hashing and I/O,32.434815,8.7451,63.5137,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+"Rollout, candidate and feature preparation",14.114799,3.8057,27.6395,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Training cross-entropy evaluation,1.564862,0.4219,3.0643,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Training metric inference,1.099147,0.2964,2.1523,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Training data preparation and metric bookkeeping,0.932914,0.2515,1.8268,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+"Dataset, checkpoint and metadata writes",0.878353,0.2368,1.7200,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Previous-data retention and assembly,0.031896,0.0086,0.0625,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Remaining run orchestration,0.008105,0.0022,0.0159,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Initial model loading,0.002580,0.0007,0.0051,expanded pipeline remainder,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min
+Other pipeline and I/O total (subtotal),51.067470,13.7689,,subtotal; do not add to component rows,perf_counter intervals; self-play run 2026-12-13_perf_benchmark_5min

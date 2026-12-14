@@ -1,0 +1,75 @@
+{
+  "category": "self_play",
+  "checkpoints": {
+    "1": {
+      "cross_entropy": 0.5366438221295113,
+      "epoch_metrics": [
+        {
+          "cross_entropy": 0.7074086940270655,
+          "epoch": 1,
+          "mse": 0.703459621920512,
+          "r_squared": 0.16254806914224762
+        },
+        {
+          "cross_entropy": 0.6485015573174855,
+          "epoch": 2,
+          "mse": 0.6781295868502311,
+          "r_squared": 0.192702872797344
+        },
+        {
+          "cross_entropy": 0.6135058872030186,
+          "epoch": 3,
+          "mse": 0.6576305983503885,
+          "r_squared": 0.2171064305352518
+        },
+        {
+          "cross_entropy": 0.5847123088624394,
+          "epoch": 4,
+          "mse": 0.6364955981826974,
+          "r_squared": 0.24226714502059832
+        },
+        {
+          "cross_entropy": 0.5637186968729204,
+          "epoch": 5,
+          "mse": 0.6219793989774811,
+          "r_squared": 0.25954833455061777
+        },
+        {
+          "cross_entropy": 0.5502608122027104,
+          "epoch": 6,
+          "mse": 0.6092535519245755,
+          "r_squared": 0.2746981524707435
+        },
+        {
+          "cross_entropy": 0.543034557130224,
+          "epoch": 7,
+          "mse": 0.6036931087116298,
+          "r_squared": 0.28131772772425023
+        },
+        {
+          "cross_entropy": 0.538779913777148,
+          "epoch": 8,
+          "mse": 0.6000135073052398,
+          "r_squared": 0.2856982055890003
+        },
+        {
+          "cross_entropy": 0.5371318338602702,
+          "epoch": 9,
+          "mse": 0.598660303052422,
+          "r_squared": 0.28730916303283094
+        },
+        {
+          "cross_entropy": 0.5366438221295113,
+          "epoch": 10,
+          "mse": 0.5982314985318926,
+          "r_squared": 0.28781964460488985
+        }
+      ],
+      "mse": 0.5982314985318926,
+      "r_squared": 0.28781964460488985,
+      "training_rows": 100
+    }
+  },
+  "metric_scope": "Training-set fit on retained X_i data; R-squared is for predicted expected score versus final score.",
+  "run_name": "2026-12-13_perf_benchmark_2min"
+}

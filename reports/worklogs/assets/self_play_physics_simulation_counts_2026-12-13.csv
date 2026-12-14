@@ -1,0 +1,7 @@
+part,physics_simulation_rows,vectorized_calls,mean_rows_per_call,observed_rows_per_call_and_call_count,formula_or_scope
+Training start-board generation,0,0,,,"2800 boards; random position sampling, no physics"
+Selected-throw rollout physics,28000,700,40.00,10 rows × 280 calls; 30 rows × 280 calls; 120 rows × 140 calls,1 actual throw × states × turns × checkpoints
+Exact candidate-throw scoring,5600000,700,8000.00,2000 rows × 280 calls; 6000 rows × 280 calls; 24000 rows × 140 calls,grid angles × grid speeds × turn directions × states × turns × checkpoints
+Robustness perturbation scoring,2240000,700,3200.00,800 rows × 280 calls; 2400 rows × 280 calls; 9600 rows × 140 calls,top candidates × non-exact perturbations × states × turns × checkpoints
+Separate notebook self-play evaluation,0,0,,,evaluation cells not run in this training-only invocation
+Total,7868000,2100,3746.67,,iterations × turns × states × [1 + candidates + top candidates × non-exact outcomes]

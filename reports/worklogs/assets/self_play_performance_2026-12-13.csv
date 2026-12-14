@@ -1,0 +1,9 @@
+run,category,seconds,share_percent,scope
+2026-12-13_perf_benchmark_2min,Physics backend simulations,1.743405,82.693,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_2min,Self-play neural network inference,0.026768,1.270,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_2min,Neural network training updates,0.006878,0.326,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_2min,Other pipeline and I/O,0.331232,15.711,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_120s,Physics backend simulations,51.880117,81.201,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_120s,Self-play neural network inference,1.136297,1.779,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_120s,Neural network training updates,0.579906,0.908,run_self_play wall time; category intervals measured with perf_counter
+2026-12-13_perf_benchmark_120s,Other pipeline and I/O,10.294371,16.112,run_self_play wall time; category intervals measured with perf_counter
