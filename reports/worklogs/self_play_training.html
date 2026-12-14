@@ -29,6 +29,15 @@
   <main>
     <article class="entry">
       <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="batched-model-afterstates">Merging batched physics with model afterstates</h2>
+      <p>The batched rollout now retains only boards after model throws, preserving the existing afterstate training rule. Physics searches remain batched across game groups and the final throw remains greedy.</p>
+      <figure>
+        <img src="assets/model_afterstates_batch_merge_2026-12-13.svg" alt="Schematic plot showing model afterstates retained for throws seven and nine, but not greedy throws eight and ten">
+        <figcaption>Example for model-controlled team 0, starting before throw 7. Source: merged training rollout; schematic rather than measured run results.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
       <h2 id="batched-physics-training">Batched physics across training game groups</h2>
       <p>Self-play training now combines exact candidate scoring, robustness perturbations, and chosen-throw rollouts across all game groups, with each physics call capped at 48,000 rows. On a one-checkpoint, 200-state benchmark with the notebook’s 10×10 grid, wall time fell 28% (33.7s to 24.3s) and measured physics throughput rose from 19.5k to 25.9k simulations per second.</p>
       <figure>

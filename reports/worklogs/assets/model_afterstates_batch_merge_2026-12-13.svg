@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="270" viewBox="0 0 760 270">
+  <rect width="760" height="270" fill="white"/>
+  <text x="380" y="25" text-anchor="middle" font-family="sans-serif" font-size="17">Merged rollout: example with model team 0 vs greedy</text>
+  <text x="380" y="49" text-anchor="middle" font-family="sans-serif" font-size="13">Source: training row-selection and batched physics code; schematic, not measured data</text>
+  <line x1="120" y1="210" x2="700" y2="210" stroke="#333"/>
+  <line x1="120" y1="85" x2="120" y2="210" stroke="#333"/>
+  <text x="410" y="252" text-anchor="middle" font-family="sans-serif" font-size="14">Throw number (throws)</text>
+  <text x="26" y="150" transform="rotate(-90 26 150)" text-anchor="middle" font-family="sans-serif" font-size="14">Training row kept (yes/no)</text>
+  <text x="110" y="123" text-anchor="end" font-family="sans-serif" font-size="13">yes</text>
+  <text x="110" y="205" text-anchor="end" font-family="sans-serif" font-size="13">no</text>
+  <g font-family="sans-serif" font-size="13" text-anchor="middle">
+    <rect x="185" y="110" width="80" height="100" fill="#187a78"/><text x="225" y="229">7</text>
+    <circle cx="360" cy="199" r="6" fill="#a24d3d"/><text x="360" y="229">8</text>
+    <rect x="455" y="110" width="80" height="100" fill="#187a78"/><text x="495" y="229">9</text>
+    <circle cx="630" cy="199" r="6" fill="#a24d3d"/><text x="630" y="229">10</text>
+    <text x="225" y="99">model</text><text x="360" y="180">greedy</text>
+    <text x="495" y="99">model</text><text x="630" y="180">final greedy</text>
+  </g>
+</svg>
