@@ -31,6 +31,15 @@
   <main>
     <article class="entry">
       <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Production self-play physics batch cap raised to 96k</h2>
+      <p>Production self-play now batches up to 96,000 physics rows per call, up from 48,000. In a paired seed-42, 1,000-state checkpoint run, the 96k cap reduced physics time from 55.71s to 40.01s (1.39×), with generated data and checkpoint weights exactly equal.</p>
+      <figure>
+        <img src="assets/production_compaction_verification_1000states_96k_2026-12-20.png" alt="Paired original-loop and compact production physics throughput for the seed-42 1,000-state checkpoint at a 96k cap">
+        <figcaption>Both backends processed 2,810,000 simulations in 50 calls with the same initial model, 10×10 grid, and 10 training epochs, bypassing the disk cache. Physics throughput rose from 50.4k to 70.2k sims/s, while checkpoint wall time fell from 63.90s to 48.00s; training data and weights matched exactly. Results: <a href="assets/production_compaction_verification_1000states_96k_2026-12-20.json">JSON summary</a> and <a href="assets/production_compaction_verification_1000states_96k_2026-12-20.csv">CSV</a>.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
       <h2>Production active-row compaction with exact-output verification</h2>
       <p>The production Numba backend now compacts stopped simulations every 5 steps when at least 2,000 rows remain. On a paired seed-42, 1,000-state checkpoint, it processed the same 2,810,000 simulations in 80 calls and returned exactly equal training shards and checkpoint weights; physics throughput rose from 38.2k to 64.2k sims/s (1.68×).</p>
       <figure>

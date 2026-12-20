@@ -1,4 +1,4 @@
-"""Paired exact-output check for the production physics compaction path."""
+"""Paired 96k-cap performance and exact-output check for production compaction."""
 
 from __future__ import annotations
 
@@ -72,6 +72,8 @@ def main():
         model_vs_greedy_game_fraction=0.3,
         model_vs_plain_greedy_game_fraction=0.1,
     )
+    if self_play_training._SELF_PLAY_PHYSICS_BATCH_ROWS != 96_000:
+        raise AssertionError("this verification is configured for the 96k production cap")
     initial_model = REPO / "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_20.npz"
     production_backend = physics_numba.run_until_stopping
     with tempfile.TemporaryDirectory(prefix="curling-production-compact-") as tmp:
@@ -90,22 +92,28 @@ def main():
             root / "original_loop/weights/checkpoints/m_1.npz",
             root / "production_compaction/weights/checkpoints/m_1.npz",
         )
-        expected_sims, expected_calls = 2_810_000, 80
+        expected_sims = 2_810_000
         for label, result in (("original", baseline), ("production", compact)):
-            if result["simulations"] != expected_sims or result["calls"] != expected_calls:
+            if result["simulations"] != expected_sims:
                 raise AssertionError(f"{label} run had unexpected sims/calls: {result}")
+        if baseline["calls"] != compact["calls"]:
+            raise AssertionError(
+                f"baseline and production runs had different call counts: "
+                f"{baseline['calls']} vs {compact['calls']}"
+            )
         if not artifact_equal:
             raise AssertionError("training datasets or checkpoint weights differ")
         result = {
             "config": {"seed": 42, "states": 1000, "checkpoints": 1,
-                       "grid_size": [10, 10], "training_epochs": 10},
+                       "grid_size": [10, 10], "training_epochs": 10,
+                       "physics_batch_cap_rows": self_play_training._SELF_PLAY_PHYSICS_BATCH_ROWS},
             "original_loop": baseline,
             "production_compaction_k5_m2000": compact,
             "physics_speedup": compact["sims_per_second"] / baseline["sims_per_second"],
             "physics_time_reduction_fraction": 1 - compact["physics_seconds"] / baseline["physics_seconds"],
             "training_data_and_checkpoint_exactly_equal": artifact_equal,
         }
-    output = REPO / "reports/worklogs/assets/production_compaction_verification_1000states_2026-12-20.json"
+    output = REPO / "reports/worklogs/assets/production_compaction_verification_1000states_96k_2026-12-20.json"
     output.write_text(json.dumps(result, indent=2) + "\n")
     with output.with_suffix(".csv").open("w", newline="") as f:
         fields = ["method", "physics_simulations", "physics_calls", "physics_seconds",
@@ -120,11 +128,11 @@ def main():
                 "checkpoint_seconds": values["checkpoint_seconds"],
             })
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
-    labels = ["Original loop", "Production compaction\n(k=5, m=2000)"]
+    labels = ["Original loop", "Production compaction\n(k=5, m=2000), 96k cap"]
     throughput = [baseline["sims_per_second"], compact["sims_per_second"]]
     bars = ax.bar(labels, throughput, color=["#688a9a", "#187a78"])
     ax.set_ylabel("Physics backend throughput (simulations/s)")
-    ax.set_title("Paired 1,000-state checkpoint, seed 42")
+    ax.set_title("Paired 1,000-state checkpoint, seed 42, 96k cap")
     ax.grid(axis="y", alpha=0.25)
     ax.bar_label(bars, labels=[f"{value / 1000:.1f}k sims/s" for value in throughput], padding=3)
     fig.tight_layout()

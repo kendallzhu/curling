@@ -99,7 +99,7 @@ def _copy_initial_training_stats(
 
 
 _pad_states = curling_nn.pad_sheet_states
-_SELF_PLAY_PHYSICS_BATCH_ROWS = 48_000
+_SELF_PLAY_PHYSICS_BATCH_ROWS = 96_000
 
 
 class EpochMetrics(TypedDict):
@@ -332,7 +332,7 @@ def _run_physics_requests(
 ) -> list[state.SheetStates]:
     """Run independent throws together, in bounded batches, without disk caching.
 
-    The 48,000-row cap was exercised by the physics benchmark and keeps larger
+    The 96,000-row cap was exercised by the physics benchmark and keeps larger
     training configurations from creating unbounded backend temporaries.
     """
     if max_batch_rows <= 0:
