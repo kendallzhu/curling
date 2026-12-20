@@ -11,6 +11,7 @@ import queue
 import threading
 import traceback
 import json
+from pygame._sdl2.video import Window
 
 from physics import run_to_next_collision_or_stop, run_until_stopping
 from scoring import get_score
@@ -472,6 +473,7 @@ if __name__ == "__main__":
     suggestion_revision = None
     completed_suggestion_revision = None
     projection_request = None
+    maximize_on_first_frame = not args.small
 
     while True:
         start_time = time.time()
@@ -754,6 +756,9 @@ if __name__ == "__main__":
             speed=ui_state.speed_val,
             turn=ui_state.turn_val,
         )
+        if maximize_on_first_frame:
+            Window.from_display_module().maximize()
+            maximize_on_first_frame = False
 
         projection_result = projection_task.poll()
         if projection_result is not None and projection_sheet is not None:

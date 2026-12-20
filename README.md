@@ -18,8 +18,9 @@ venv/bin/python demo.py
 venv/bin/python -m pytest -q
 ```
 
-Board changes appear immediately while throw suggestions and previews update in
-the background.
+The demo maximizes after its first frame; use `--small` for a smaller window.
+Board changes appear immediately while throw suggestions and previews update
+in the background.
 
 ## Head-to-head replays
 
