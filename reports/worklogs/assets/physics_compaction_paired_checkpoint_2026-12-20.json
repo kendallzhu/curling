@@ -1,0 +1,47 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 200,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10
+  },
+  "historical_dec13_sequential": {
+    "physics_seconds": 28.783829,
+    "sims_per_second": 19524.851977,
+    "checkpoint_seconds": 33.719084,
+    "physics_simulations": 562000,
+    "physics_calls": 150
+  },
+  "historical_dec13_batched": {
+    "physics_seconds": 21.704526,
+    "sims_per_second": 25893.216601,
+    "checkpoint_seconds": 24.267152,
+    "physics_simulations": 562000,
+    "physics_calls": 30
+  },
+  "paired_standard_backend_now": {
+    "calls": 30,
+    "simulations": 562000,
+    "seconds": 11.626607383000646,
+    "compactions": 0,
+    "compacted_sims": 0,
+    "checkpoint_seconds": 13.236059451000074,
+    "sims_per_second": 48337.40243277713
+  },
+  "paired_compaction_k5_m2000_now": {
+    "calls": 30,
+    "simulations": 562000,
+    "seconds": 8.78842648400132,
+    "compactions": 102,
+    "compacted_sims": 478911,
+    "checkpoint_seconds": 10.372206600000027,
+    "sims_per_second": 63947.73865641129
+  },
+  "paired_physics_speedup": 1.3229452853893724,
+  "paired_physics_time_reduction_fraction": 0.24411084037713804,
+  "generated_data_and_checkpoint_exactly_equal": true
+}

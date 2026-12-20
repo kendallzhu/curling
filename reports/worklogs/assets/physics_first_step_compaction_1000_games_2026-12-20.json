@@ -1,0 +1,39 @@
+{
+  "batch_cap_rows": 48000,
+  "k": 5,
+  "m": 2000,
+  "workload_sims": {
+    "exact_search": 200000,
+    "robustness": 80000,
+    "rollout": 1000
+  },
+  "first_step_finished_fraction": {
+    "exact_search": 0.3067,
+    "robustness": 0.492875,
+    "rollout": 0.42
+  },
+  "combined": {
+    "standard": {
+      "seconds": 10.369998061999468,
+      "compaction_seconds": 0.0,
+      "calls": 8,
+      "speedup_vs_standard": 1.0,
+      "compaction_fraction": 0.0
+    },
+    "k5": {
+      "seconds": 7.148189730000922,
+      "compaction_seconds": 0.1490868729979411,
+      "calls": 8,
+      "speedup_vs_standard": 1.4507166784447019,
+      "compaction_fraction": 0.020856591476891572
+    },
+    "first_step_then_k5": {
+      "seconds": 7.157376312001361,
+      "compaction_seconds": 0.20449462099804805,
+      "calls": 8,
+      "speedup_vs_standard": 1.4488546654465044,
+      "compaction_fraction": 0.028571170787143763
+    }
+  },
+  "all_outputs_exactly_match": true
+}

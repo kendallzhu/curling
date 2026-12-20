@@ -1,0 +1,5 @@
+method,physics_simulations,physics_calls,physics_seconds,sims_per_second,checkpoint_seconds,compactions,compacted_sims
+Sequential backend (Dec 13),562000,150,28.783829,19524.851977,33.719084,,
+Batched backend (Dec 13),562000,30,21.704526,25893.216601,24.267152,,
+Standard backend (paired now),562000,30,11.626607383000646,48337.40243277713,13.236059451000074,0,0
+"Compaction k=5, m=2000 (paired now)",562000,30,8.78842648400132,63947.73865641129,10.372206600000027,102,478911

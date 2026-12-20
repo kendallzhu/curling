@@ -30,6 +30,115 @@
   </header>
   <main>
     <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Production active-row compaction with exact-output verification</h2>
+      <p>The production Numba backend now compacts stopped simulations every 5 steps when at least 2,000 rows remain. On a paired seed-42, 1,000-state checkpoint, it processed the same 2,810,000 simulations in 80 calls and returned exactly equal training shards and checkpoint weights; physics throughput rose from 38.2k to 64.2k sims/s (1.68×).</p>
+      <figure>
+        <img src="assets/production_compaction_verification_1000states_2026-12-20.png" alt="Paired original-loop and production-compaction physics throughput for the seed-42 1,000-state checkpoint">
+        <figcaption>Physics time fell from 73.60s to 43.77s; checkpoint wall time fell from 82.64s to 52.13s. Both runs bypassed the disk cache and used the same seed, model, grid, and training schedule. Exact dataset and checkpoint equality, counts, and timings: <a href="assets/production_compaction_verification_1000states_2026-12-20.json">JSON summary</a> and <a href="assets/production_compaction_verification_1000states_2026-12-20.csv">CSV</a>.</figcaption>
+      </figure>
+      <p>The production compaction code preserves the existing in-place return behavior and original sim ordering. A 2,000-row test with first-step completions also matched the original loop bit for bit. Implementation: <a href="../../physics_numba.py">physics_numba.py</a>; equivalence harness: <a href="../../scratch/verify_production_compaction.py">scratch/verify_production_compaction.py</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Extra compaction immediately after the first step</h2>
+      <p>On the same 1,000-game-sized final-turn replay at the 48k cap, the existing every-five-step schedule took 7.148s across exact, robustness, and rollout batches. Adding a compaction after step 1, then continuing every 5 steps, took 7.157s, about 0.1% slower; all returned states matched the standard backend exactly.</p>
+      <figure>
+        <img src="assets/physics_first_step_compaction_1000_games_2026-12-20.png" alt="Comparison of standard, every-five-step compaction, and extra step-one compaction replay time and compaction bookkeeping time">
+        <figcaption>Final-turn batches captured at 200 states and tiled five times to 200k exact-search, 80k robustness, and 1k rollout rows. Step-one stopped fractions were 30.7%, 49.3%, and 42.0% respectively. The extra check increased measured compaction work from 0.149s to 0.204s without reducing total replay time. Detailed per-workload results: <a href="assets/physics_first_step_compaction_1000_games_2026-12-20.csv">CSV</a> and <a href="assets/physics_first_step_compaction_1000_games_2026-12-20.json">JSON summary</a>.</figcaption>
+      </figure>
+      <p>This test does not support adding the step-one compaction: the standard backend already excludes stopped rows from collision prediction and motion updates after that first step. Compaction removes them from full-batch scans, but the added copy/filter pass cost slightly more than it saved on this sample.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>1,000-game physics batch caps and compaction overhead</h2>
+      <p>A paired 1,000-state checkpoint processed 2,810,000 physics simulations in 80 calls with the 48k cap: the standard backend took 92.98s of physics time (30.2k sims/s), and compaction at <code>(k, m) = (5, 2000)</code> took 80.28s (35.0k sims/s, 1.16×). The generated training data and checkpoint weights matched exactly.</p>
+      <figure>
+        <img src="assets/physics_compaction_caps_1000_games_2026-12-20.png" alt="Standard and compact replay times across 48k, 64k, 96k, 128k, and uncapped physics batches, with compaction bookkeeping share">
+        <figcaption>Cap sweep: one exact-search, robustness, and rollout batch captured on the final turn of a 200-state run, then tiled five times to 200k, 80k, and 1k rows. Each cap was replayed twice with standard and compact kernels; no-cap successfully ran the 200k-row exact batch as one call. Data: <a href="assets/physics_compaction_caps_1000_games_2026-12-20.csv">cap and per-workload results</a>; full 1,000-state paired checkpoint: <a href="assets/physics_compaction_paired_checkpoint_1000states_2026-12-20.json">JSON summary</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Cap</th><th>Calls for exact + robust + rollout</th><th>Standard replay</th><th>Compact replay</th><th>Speedup</th><th>Replay time saved</th></tr></thead>
+        <tbody>
+          <tr><td>48k</td><td>8</td><td>12.01s</td><td>7.59s</td><td>1.58×</td><td>36.8%</td></tr>
+          <tr><td>64k</td><td>7</td><td>10.47s</td><td>6.98s</td><td>1.50×</td><td>33.3%</td></tr>
+          <tr><td>96k</td><td>5</td><td>10.35s</td><td>6.84s</td><td>1.51×</td><td>34.0%</td></tr>
+          <tr><td>128k</td><td>4</td><td>10.00s</td><td>6.87s</td><td>1.46×</td><td>31.3%</td></tr>
+          <tr><td>No cap</td><td>3</td><td>10.63s</td><td>7.68s</td><td>1.38×</td><td>27.8%</td></tr>
+        </tbody>
+      </table>
+      <p>The tiled replay favored 96k slightly, while uncapped batches were slower despite fewer calls; it is a cap-tuning sample, not a full-checkpoint comparison at each cap. Measured mask, copy, and filtering work consumed about 2.3–2.5% of compact replay time; the code uses vectorized NumPy indexing but does not fuse those passes into one kernel, so compaction bookkeeping is not the main remaining cost in this sample.</p>
+      <p>The table’s compact runs saved 27.8–36.8% of replay time. They used only final-turn batches containing the full stone count, repeated five times; the paired full 1,000-state checkpoint averaged all ten turns and saved 13.7% of physics time. The different turn mix and per-sim stone counts are a plausible reason for the gap, but per-turn timing was not collected, so the contribution of each turn remains unknown.</p>
+      <p>The earlier profile measured about 7.6 active steps per sim but 56.2 batch loop iterations per sim when assigning each row its batch maximum. That does not mean every sim performed 56 collision calculations: the standard step separates overlaps across the full batch, then masks stopped rows before collision prediction and motion updates. Compaction saves some full-batch scans and array handling, while most expensive per-step physics work was already limited to active sims; in the matched 1,000-state checkpoint it reduced physics time by 13.7%, not 20–40%.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Paired full-checkpoint comparison for compaction</h2>
+      <p>A same-session seed-42 comparison ran the standard and <code>(k, m) = (5, 2000)</code> backends on the same 200-state, one-checkpoint workload, with 562,000 sims and 30 physics calls each. Throughput was 48.3k sims/s standard and 63.9k compact, a paired gain of 1.32×; generated datasets and checkpoint weights were exactly equal.</p>
+      <figure>
+        <img src="assets/physics_compaction_paired_checkpoint_2026-12-20.png" alt="Historical sequential and batched throughput alongside paired same-session standard and compact backend throughput">
+        <figcaption>The paired runs used seed 42, a 10×10 grid, and 10 training epochs. The chart includes Dec 13 historical rates for context; only the two “paired now” bars isolate compaction in the same session. Data: <a href="assets/physics_compaction_paired_checkpoint_2026-12-20.csv">comparison CSV</a> and <a href="assets/physics_compaction_paired_checkpoint_2026-12-20.json">JSON including equality checks</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Run</th><th>Physics time</th><th>Throughput</th><th>Checkpoint time</th></tr></thead>
+        <tbody>
+          <tr><td>Dec 13 batched (historical)</td><td>21.70s</td><td>25.9k sims/s</td><td>24.27s</td></tr>
+          <tr><td>Standard backend (paired now)</td><td>11.63s</td><td>48.3k sims/s</td><td>13.24s</td></tr>
+          <tr><td>Compaction, <code>k=5, m=2000</code> (paired now)</td><td>8.79s</td><td>63.9k sims/s</td><td>10.37s</td></tr>
+        </tbody>
+      </table>
+      <p>The paired compact run reduced physics time by 24.4% and checkpoint wall time by 21.6%. The earlier 2.52× comparison used the slower Dec 13 timing as its baseline, while the separate 1.39× result replayed only three final-turn batches from seed 7; neither is the paired full-checkpoint estimate.</p>
+      <p>Neither the current standard nor compact run used the disk cache: self-play calls the backend directly through <code>_run_physics_requests</code>. The Dec 13 batched benchmark also recorded zero cache hits and zero misses; cache state does not explain the throughput difference between those runs.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Full-checkpoint throughput with active-row compaction</h2>
+      <p>Reran the seed-42, 200-state, one-checkpoint workload with the experimental <code>(k, m) = (5, 2000)</code> runner, preserving all 562,000 physics simulations and 30 backend calls. That run measured 65.3k sims/s versus the Dec 13 historical rate of 25.9k; a later paired run measured 63.9k compact versus 48.3k standard in the same session.</p>
+      <figure>
+        <img src="assets/physics_compaction_full_checkpoint_2026-12-20.png" alt="Physics backend throughput comparison: 19.5 thousand simulations per second sequential, 25.9 thousand batched, and 65.3 thousand with k=5, m=2000 compaction">
+        <figcaption>Same 562,000-simulation workload and seed/configuration as the Dec 13 benchmark, but measured in a later session. This historical comparison is not the paired estimate of compaction benefit; see the paired result above. Checkpoint wall time was 33.72s sequential, 24.27s batched, and 10.20s compact. Full comparison data: <a href="assets/physics_compaction_full_checkpoint_2026-12-20.csv">CSV</a> and <a href="assets/physics_compaction_full_checkpoint_2026-12-20.json">JSON</a>; runner: <a href="../../scratch/compare_compaction_training_throughput.py">comparison script</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Physics path</th><th>Physics time</th><th>Throughput</th><th>Checkpoint wall time</th></tr></thead>
+        <tbody>
+          <tr><td>Sequential (Dec 13)</td><td>28.78s</td><td>19.5k sims/s</td><td>33.72s</td></tr>
+          <tr><td>Batched (Dec 13)</td><td>21.70s</td><td>25.9k sims/s</td><td>24.27s</td></tr>
+          <tr><td>Compaction, <code>k=5, m=2000</code></td><td>8.60s</td><td>65.3k sims/s</td><td>10.20s</td></tr>
+        </tbody>
+      </table>
+      <p>The compact runner recorded 102 compaction events and removed 478,911 finished sims from working batches. This is one full checkpoint; the compact implementation remains an experimental scratch backend rather than the default training backend.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Experimental active-row compaction in large physics batches</h2>
+      <p>A one-checkpoint, 200-state training run captured final-turn batches of 40,000 exact-search rows, 16,000 robustness rows, and 200 rollout rows for compaction benchmarks. All eight tested <code>(k, m)</code> settings returned arrays exactly equal to the standard backend, and <code>(5, 2000)</code> was fastest on the weighted three-batch replay at 1.39× speedup.</p>
+      <figure>
+        <img src="assets/physics_compaction_profile_2026-12-20.png" alt="Speedup over the existing physics backend for eight combinations of compaction cadence k and minimum batch size m">
+        <figcaption>One representative final-turn batch of each type was replayed three times per setting; bars use summed median time for the three batch types. The best combined time was 1.433 s versus 1.989 s for the existing backend; <code>(5, 500)</code> was close at 1.378×. Data: <a href="assets/physics_compaction_profile_2026-12-20.csv">per-workload timings and compaction counts</a> and <a href="assets/physics_compaction_profile_2026-12-20.json">run configuration and exact-parity result</a>.</figcaption>
+      </figure>
+      <p>The prototype checks for stopped rows every <code>k</code> steps, copies completed rows to their original indices, and compacts only when at least <code>m</code> rows remain. Large batches improved in this sample while the 200-row rollout stayed near baseline; the benchmark uses one board state per workload, so a full-run comparison is still needed before changing the production backend. Prototype and replay harness: <a href="../../scratch/physics_numba_compact.py">compacting physics runner</a> and <a href="../../scratch/profile_physics_compaction.py">profiling script</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Physics loop and collision distributions in toy self-play</h2>
+      <p>A three-checkpoint toy training run used the notebook’s 200 states, 10×10 grid, and 10 training epochs, completing in 49.99 seconds under profiling; a 10-games-per-seat safe-greedy evaluation took 2.67 seconds. The profiler recorded active loop steps per simulation, actual loop iterations per batch call, collision counts, and whether a collision-free released stone finished long or outside the house’s lateral strip.</p>
+      <figure>
+        <img src="assets/physics_simulation_profile_2026-12-20.png" alt="Histograms of active simulation loop steps, collisions per simulation, and actual loop iterations per physics batch call for training and safe-greedy evaluation">
+        <figcaption>Run source: seed 0 self-play training, checkpoints 1–3, 200 states per checkpoint, 10×10 candidate grid, 10 training epochs; checkpoint 3 evaluated against safe greedy for 10 games in each seat. Profiling used the event-returning Numba stepping function, adding event-array capture overhead. Distribution data: <a href="assets/physics_simulation_profile_2026-12-20_distributions.csv">per-metric histograms</a>, <a href="assets/physics_simulation_profile_2026-12-20_calls.csv">per-batch call records</a>, and <a href="assets/physics_simulation_profile_2026-12-20.json">run summary and evaluation scores</a>.</figcaption>
+      </figure>
+      <table class="sim-counts">
+        <thead><tr><th>Measure</th><th>Training</th><th>Safe-greedy evaluation</th></tr></thead>
+        <tbody>
+          <tr><td>Physics sims / batch calls</td><td>1,686,000 / 90</td><td>56,200 / 60</td></tr>
+          <tr><td>Steps per sim, median / p90 / max</td><td>3 / 22 / 106</td><td>6 / 24 / 73</td></tr>
+          <tr><td>Actual loop iterations per call, median / p90 / max</td><td>54 / 80 / 106</td><td>42 / 59 / 73</td></tr>
+          <tr><td>Zero-collision sims</td><td>1,394,208 (82.69%)</td><td>41,364 (73.60%)</td></tr>
+          <tr><td>Zero-collision sims ending long or outside the lateral strip</td><td>1,016,043 / 1,394,208 (72.88%; 60.26% of all sims)</td><td>25,901 / 41,364 (62.62%; 46.09% of all sims)</td></tr>
+        </tbody>
+      </table>
+      <p>“Long” means the released stone’s minimum x edge finished beyond the house back edge. “Outside” means the stone’s y interval did not intersect the strip spanning the house’s minimum to maximum y; the distribution CSV records each metric by exact integer value.</p>
+    </article>
+    <article class="entry">
       <time datetime="2026-12-13">2026-12-13</time>
       <h2>Batched self-play physics and larger batch-size check</h2>
       <p>Combining the five training game groups reduced physics backend calls from 150 to 30 per 200-state checkpoint while keeping the workload at 562,000 simulation rows. In the measured checkpoint, throughput rose from 19.5k to 25.9k sims/s and wall time fell from 33.72s to 24.27s; the updated training path also bypasses the cache, which had zero hits in the previous run.</p>

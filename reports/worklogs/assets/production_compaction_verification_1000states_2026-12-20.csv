@@ -1,0 +1,3 @@
+method,physics_simulations,physics_calls,physics_seconds,sims_per_second,checkpoint_seconds
+original loop,2810000,80,73.60357318199931,38177.49435957032,82.6417844409998
+production compaction,2810000,80,43.77170013099658,64196.72965844251,52.12966489700011
