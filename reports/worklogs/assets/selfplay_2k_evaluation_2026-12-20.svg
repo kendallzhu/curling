@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="320" viewBox="0 0 850 320" role="img" aria-labelledby="title desc">
+  <title id="title">Checkpoint 50 score versus safe greedy</title>
+  <desc id="desc">The mean is 0.04 points per game, with a paired 95 percent confidence interval from minus 0.197 to plus 0.277.</desc>
+  <rect width="850" height="320" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="425" y="30" text-anchor="middle" font-size="20">Checkpoint 50 versus safe greedy</text>
+    <text x="425" y="275" text-anchor="middle" font-size="15">Model net score (points/game)</text>
+    <text x="80" y="152" font-size="15">Checkpoint 50</text>
+    <text x="425" y="306" text-anchor="middle" font-size="12">Source: 2k adaptive replay head_to_head_m_50.json; 100 games, paired by starting state</text>
+    <g font-size="13" text-anchor="middle">
+      <text x="230" y="234">-0.4</text><text x="370" y="234">-0.2</text>
+      <text x="510" y="234">0.0</text><text x="650" y="234">0.2</text><text x="790" y="234">0.4</text>
+    </g>
+    <text x="425" y="85" text-anchor="middle" font-size="14">Mean +0.04; paired 95% CI [-0.197, +0.277]</text>
+  </g>
+  <path d="M230 215H790 M510 105V215" stroke="#17324d" fill="none"/>
+  <path d="M372 145H704 M372 132V158 M704 132V158" stroke="#187a78" stroke-width="4" fill="none"/>
+  <circle cx="538" cy="145" r="7" fill="#187a78"/>
+</svg>

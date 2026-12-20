@@ -8,7 +8,7 @@ checkpointing, and training loop.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -48,6 +48,7 @@ class SelfPlayConfig:
     num_iterations: int = 30
     grid_size: tuple[int, int] = (10, 10)
     halflife: float = 5.0
+    earlier_halflife_final: float | None = None
     hidden_layer_size: int = 20
     batch_size: int = 100
     training_iterations: int = 30
@@ -57,9 +58,11 @@ class SelfPlayConfig:
     # Model throws sample from softmax(value / T) over the robust pool; None keeps top-2-within-0.1.
     exploration_temperature: float | None = DEFAULT_EXPLORATION_TEMPERATURE
     epsilon: float = 0.0
+    epsilon_halflife: float | None = None
     model_vs_greedy_game_fraction: float = 0.1  # games against safe greedy
     model_vs_plain_greedy_game_fraction: float = 0.0
     retain_late_afterstates: bool = False
+    last_afterstate_halflife: float | None = None
     freeze_normalizer: bool = False
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 
@@ -68,10 +71,26 @@ class SelfPlayConfig:
             raise ValueError("num_states must be positive")
         if self.halflife < 0:
             raise ValueError("halflife must be non-negative")
+        if self.earlier_halflife_final is not None and (
+            not np.isfinite(self.earlier_halflife_final)
+            or self.earlier_halflife_final < 0
+        ):
+            raise ValueError("earlier_halflife_final must be finite and non-negative")
         if self.learning_rate_schedule not in {"constant", "cosine"}:
             raise ValueError("learning_rate_schedule must be 'constant' or 'cosine'")
         if not 0.0 <= self.epsilon <= 1.0:
             raise ValueError("epsilon must be between 0 and 1")
+        if self.epsilon_halflife is not None and (
+            not np.isfinite(self.epsilon_halflife) or self.epsilon_halflife <= 0
+        ):
+            raise ValueError("epsilon_halflife must be finite and positive")
+        if self.last_afterstate_halflife is not None and (
+            not np.isfinite(self.last_afterstate_halflife)
+            or self.last_afterstate_halflife < 0
+        ):
+            raise ValueError("last_afterstate_halflife must be finite and non-negative")
+        if self.retain_late_afterstates and self.last_afterstate_halflife is not None:
+            raise ValueError("cannot combine indefinite and last-afterstate retention")
         if not 0.0 <= self.model_vs_greedy_game_fraction <= 1.0:
             raise ValueError("model_vs_greedy_game_fraction must be between 0 and 1")
         if not 0.0 <= self.model_vs_plain_greedy_game_fraction <= 1.0:
@@ -92,6 +111,21 @@ class SelfPlayConfig:
         if self.halflife == 0:
             return 0.0
         return 2.0 ** (-1.0 / self.halflife)
+
+    def epsilon_for_iteration(self, iteration: int) -> float:
+        if iteration < 1:
+            raise ValueError("iteration must be positive")
+        if self.epsilon_halflife is None:
+            return self.epsilon
+        return self.epsilon * 2.0 ** (-(iteration - 1) / self.epsilon_halflife)
+
+    def halflife_for_iteration(self, iteration: int) -> float:
+        if self.earlier_halflife_final is None:
+            return self.halflife
+        epsilon = self.epsilon_for_iteration(iteration)
+        return self.halflife + (
+            self.earlier_halflife_final - self.halflife
+        ) * (1.0 - epsilon)
 
 
 def _copy_initial_training_stats(
@@ -130,6 +164,8 @@ class EpochMetrics(TypedDict):
 class SelfPlayIteration(TypedDict):
     new_rows: int
     training_rows: int
+    epsilon: float
+    replay_halflife: float
     loss: list[float]
     r_squared: list[float | None]
     mse: list[float]
@@ -704,14 +740,28 @@ def retain_and_combine(
     halflife: float,
     rng: np.random.Generator,
     retain_late_afterstates: bool = False,
+    last_afterstate_halflife: float | None = None,
 ) -> seq.SequentialDataset:
-    """Keep late afterstates indefinitely and sample other previous rows."""
+    """Sample previous rows, optionally treating the last afterstate differently."""
     if halflife < 0:
         raise ValueError("halflife must be non-negative")
-    if halflife == 0 and not retain_late_afterstates:
+    if last_afterstate_halflife is not None and (
+        not np.isfinite(last_afterstate_halflife) or last_afterstate_halflife < 0
+    ):
+        raise ValueError("last_afterstate_halflife must be finite and non-negative")
+    if retain_late_afterstates and last_afterstate_halflife is not None:
+        raise ValueError("cannot combine indefinite and last-afterstate retention")
+    if halflife == 0 and not retain_late_afterstates and last_afterstate_halflife in (None, 0):
         return new_data
     probability = 0.0 if halflife == 0 else 2.0 ** (-1.0 / halflife)
-    keep = rng.random(previous.final_scores.size) < probability
+    probabilities = np.full(previous.final_scores.size, probability)
+    if last_afterstate_halflife is not None:
+        last_probability = (
+            0.0 if last_afterstate_halflife == 0
+            else 2.0 ** (-1.0 / last_afterstate_halflife)
+        )
+        probabilities[previous.thrown_counts() == new_data.max_stones - 1] = last_probability
+    keep = rng.random(previous.final_scores.size) < probabilities
     if retain_late_afterstates:
         thrown = previous.thrown_counts()
         keep |= (thrown == new_data.max_stones - 2) | (
@@ -913,11 +963,15 @@ def run_self_play(
                     "Final net score for team 0, copied to selected after-throw states."
                 ),
                 "retained_previous_row_probability": config.retention_probability(),
+                "earlier_halflife_final": config.earlier_halflife_final,
                 "retain_late_afterstates": config.retain_late_afterstates,
+                "last_afterstate_halflife": config.last_afterstate_halflife,
                 "retention_note": (
                     "Rows after the last two model-controlled turns are retained "
                     "indefinitely; the probability applies to earlier rows."
                     if config.retain_late_afterstates
+                    else "Rows after the penultimate throw use last_afterstate_halflife; other rows use the iteration's halflife."
+                    if config.last_afterstate_halflife is not None
                     else "The retention probability applies to all previous rows."
                 ),
                 "throw_search": {
@@ -925,6 +979,7 @@ def run_self_play(
                     "robust_top_fraction": config.robust_top_fraction,
                     "exploration_temperature": config.exploration_temperature,
                     "epsilon": config.epsilon,
+                    "epsilon_halflife": config.epsilon_halflife,
                     "perturbations": asdict(config.perturbations),
                 },
             },
@@ -988,14 +1043,17 @@ def run_self_play(
     started_at = last_checkpoint_at = perf_counter()
     for i in range(start, config.num_iterations + 1):
         rng = np.random.default_rng(seed + i)
+        iteration_epsilon = config.epsilon_for_iteration(i)
+        iteration_halflife = config.halflife_for_iteration(i)
         generated = generate_training_batch(
-            model, normalizer, config=config, rng=rng
+            model, normalizer, config=replace(config, epsilon=iteration_epsilon), rng=rng
         )
         combined = (
             generated if previous is None
             else retain_and_combine(
-                previous, generated, halflife=config.halflife, rng=rng,
+                previous, generated, halflife=iteration_halflife, rng=rng,
                 retain_late_afterstates=config.retain_late_afterstates,
+                last_afterstate_halflife=config.last_afterstate_halflife,
             )
         )
         model, normalizer, epoch_metrics = train_from_weights(
@@ -1019,6 +1077,8 @@ def run_self_play(
         record: SelfPlayIteration = {
             "new_rows": generated.final_scores.size,
             "training_rows": combined.final_scores.size,
+            "epsilon": iteration_epsilon,
+            "replay_halflife": iteration_halflife,
             "loss": losses,
             "r_squared": r_squared,
             "mse": mse,
@@ -1076,7 +1136,8 @@ def run_self_play(
             f"Checkpoint {i}/{config.num_iterations} saved | "
             f"rows {training_rows} ({generated.final_scores.size} new, "
             f"{replay_rows} replay; {late_rows} late total) | "
-            f"updates {updates} | training cross-entropy {loss_text}{evaluation_text} | "
+            f"updates {updates} | epsilon {iteration_epsilon:.4f} | "
+            f"replay half-life {iteration_halflife:.3f} | training cross-entropy {loss_text}{evaluation_text} | "
             f"iteration {timedelta(seconds=round(checkpoint_at - last_checkpoint_at))} | "
             f"elapsed {timedelta(seconds=round(elapsed))} | "
             f"ETA (average) {timedelta(seconds=round(remaining))}",

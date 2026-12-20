@@ -2,10 +2,13 @@ import numpy as np
 import pytest
 from dataclasses import replace
 import json
+from pathlib import Path
 
 import self_play_training as sp
 import self_play_notebook
 import sequential_training as seq
+import create_fresh_network
+from bot import DEFAULT_THROW_PERTURBATIONS
 
 CONFIG = sp.SelfPlayConfig(
     start_turn=8,
@@ -149,30 +152,97 @@ def test_epsilon_mixes_independent_random_and_model_throws(monkeypatch):
         replace(config, epsilon=1.1)
 
 
-def test_random_self_play_run_and_resume(tmp_path):
+def test_random_self_play_run_and_resume(tmp_path, monkeypatch):
     config = replace(
         CONFIG, start_turn=6, num_iterations=1, training_iterations=1,
-        model_vs_greedy_game_fraction=0, epsilon=1.0,
+        model_vs_greedy_game_fraction=0, epsilon=1.0, epsilon_halflife=5,
+        halflife=1, earlier_halflife_final=5, last_afterstate_halflife=10,
     )
     model, normalizer = _untrained_model()
     initial = tmp_path / "initial.npz"
     seq.write_model(initial, model, normalizer)
     data_dir = tmp_path / "data"
     weights_dir = tmp_path / "weights"
+    seen_epsilons = []
+    seen_halflives = []
+    original_generate = sp.generate_training_batch
+    original_retain = sp.retain_and_combine
+
+    def generate(model, normalizer, *, config, rng):
+        seen_epsilons.append(config.epsilon)
+        return original_generate(model, normalizer, config=config, rng=rng)
+
+    def evaluate(path):
+        return self_play_notebook.evaluate_checkpoint_against_safe_greedy(
+            path, config=config, games_per_seat=2
+        )
+
+    def retain(previous, new_data, *, halflife, **kwargs):
+        seen_halflives.append(halflife)
+        return original_retain(previous, new_data, halflife=halflife, **kwargs)
+
+    monkeypatch.setattr(sp, "generate_training_batch", generate)
+    monkeypatch.setattr(sp, "retain_and_combine", retain)
     result = sp.run_self_play(
         config=config, artifact_dir=data_dir, initial_model_path=initial,
-        initial_dataset_path=None, weights_dir=weights_dir,
+        initial_dataset_path=None, weights_dir=weights_dir, checkpoint_evaluator=evaluate,
     )
     assert result[1]["new_rows"] == 6
+    assert result[1]["epsilon"] == 1.0
+    assert config.epsilon_for_iteration(6) == 0.5
+    assert config.epsilon_for_iteration(50) == pytest.approx(2 ** -9.8)
+    assert config.halflife_for_iteration(1) == 1
+    assert config.halflife_for_iteration(6) == 3
+    assert config.halflife_for_iteration(50) == pytest.approx(1 + 4 * (1 - 2 ** -9.8))
     metadata = json.loads((weights_dir / "run_config.json").read_text())
     assert metadata["config"]["epsilon"] == 1.0
+    assert metadata["config"]["epsilon_halflife"] == 5
+    assert metadata["config"]["earlier_halflife_final"] == 5
+    assert metadata["config"]["last_afterstate_halflife"] == 10
     assert seq.load_sequential_dataset(data_dir / "X_1.npz").row_selection == "model_afterstates_v1"
     resumed = sp.run_self_play(
         config=replace(config, num_iterations=2), artifact_dir=data_dir,
         initial_model_path=initial, initial_dataset_path=None, weights_dir=weights_dir,
-        resume_from=1,
+        resume_from=1, checkpoint_evaluator=evaluate,
     )
     assert resumed[2]["new_rows"] == 6
+    assert resumed[2]["epsilon"] == pytest.approx(2 ** -0.2)
+    assert resumed[2]["replay_halflife"] == pytest.approx(1 + 4 * (1 - 2 ** -0.2))
+    assert seen_epsilons == pytest.approx([1.0, 2 ** -0.2])
+    assert seen_halflives == pytest.approx([1 + 4 * (1 - 2 ** -0.2)])
+
+
+def test_configured_notebook_training_smoke(tmp_path, monkeypatch):
+    notebook_path = Path(__file__).resolve().parents[1] / "self_play_training.ipynb"
+    notebook = json.loads(notebook_path.read_text())
+    sources = ["".join(cell["source"]) for cell in notebook["cells"]]
+    monkeypatch.setattr(create_fresh_network, "repo_root", tmp_path)
+    monkeypatch.setattr(
+        seq, "training_run_weights_dir",
+        lambda category, run_name: tmp_path / "weights" / category / run_name,
+    )
+    namespace = {
+        "repo_root": tmp_path,
+        "self_play_notebook": self_play_notebook,
+        "self_play": sp,
+        "DEFAULT_THROW_PERTURBATIONS": DEFAULT_THROW_PERTURBATIONS,
+        "create_fresh_network": create_fresh_network.create_fresh_network,
+    }
+    exec(next(source for source in sources if "# Shared experiment settings" in source), namespace)
+    config = namespace["config"]
+    assert (config.num_iterations, config.num_states, config.grid_size) == (50, 2000, (10, 10))
+    assert namespace["evaluation_games_per_seat"] == 200
+    assert (config.epsilon_halflife, config.earlier_halflife_final) == (5, 5)
+
+    exec(next(source for source in sources if "initial_model_path = setup.initial_model_path" in source), namespace)
+    namespace["config"] = replace(
+        config, start_turn=8, num_states=2, num_iterations=1, grid_size=(2, 2),
+        training_iterations=1,
+    )
+    namespace["evaluation_games_per_seat"] = 2
+    exec(next(source for source in sources if "results = self_play.run_self_play(" in source), namespace)
+    assert namespace["results"][1]["new_rows"] == 2
+    assert (namespace["setup"].self_play_weights_dir / "checkpoints" / "m_1.npz").is_file()
 
 
 def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
@@ -381,6 +451,30 @@ def test_replay_retains_late_afterstates_and_samples_earlier_rows():
         combined.final_scores,
         np.concatenate([[0], previous.final_scores[:2][expected_early], [1, 2]]),
     )
+
+
+def test_replay_uses_longer_halflife_only_after_penultimate_throw():
+    states = sp._pad_states(
+        seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=9, num_sims=3, rng=np.random.default_rng(1)
+        ),
+        CONFIG.max_stones,
+    )
+    previous = seq.SequentialDataset(
+        states, np.array([1, 2, 3]), 10, 5,
+        np.array([7, 8, 9]), "model_afterstates_v1",
+    )
+    new = seq.SequentialDataset(
+        seq.state.take_sheet_states(states, np.array([0])),
+        np.array([0]), 10, 5, np.array([1]), "model_afterstates_v1",
+    )
+
+    combined = sp.retain_and_combine(
+        previous, new, halflife=1, last_afterstate_halflife=10,
+        rng=np.random.default_rng(42),
+    )
+    np.testing.assert_array_equal(combined.thrown_counts(), [1, 8, 9])
+    np.testing.assert_array_equal(combined.final_scores, [0, 2, 3])
 
 
 def test_late_retention_requires_safe_greedy_opponent():

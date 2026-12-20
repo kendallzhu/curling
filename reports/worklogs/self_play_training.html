@@ -29,6 +29,42 @@
   <main>
     <article class="entry">
       <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Adaptive-replay run through checkpoint 50</h2>
+      <p>The 2,000-game adaptive-replay run produced all 50 checkpoints. A separate 100-game evaluation of checkpoint 50 against safe greedy scored +0.04 points per game, with a paired 95% confidence interval of -0.197 to +0.277.</p>
+      <figure>
+        <img src="assets/selfplay_2k_evaluation_2026-12-20.svg" alt="Checkpoint 50 safe-greedy evaluation mean and paired 95 percent confidence interval">
+        <figcaption>Source: weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1/stats/head_to_head_m_50.json; 50 games per seat, seed 2026, 10-by-10 grid. This separate evaluation is not the 400-game per-checkpoint evaluation.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Earlier epsilon-decay run</h2>
+      <p>The earlier 1,000-game epsilon-decay run produced checkpoints through 44. Its training-set cross-entropy was 0.916 nats at checkpoint 1 and 1.000 nats at checkpoint 10, measured on the retained dataset at each checkpoint.</p>
+      <figure>
+        <img src="assets/selfplay_epsilon_initial_metrics_2026-12-20.svg" alt="Training cross-entropy at checkpoints 1 and 10 for the earlier epsilon-decay run">
+        <figcaption>Source: weights/self_play/2026-12-20_selfplay_epsilon_halflife10_v1/stats/training_metrics.json. The two datasets differ as self-play and replay evolve, so these training losses are not a controlled performance comparison.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>More games and adaptive replay</h2>
+      <p>Prepared a separate 50-iteration self-play run with 2,000 training games and 400 evaluation games per iteration, while halving epsilon's half-life to five iterations. The replay half-life for throws 1 through 8 rises from one toward five as epsilon falls, while throw 9 stays at ten iterations.</p>
+      <figure>
+        <img src="assets/selfplay_2k_adaptive_replay_2026-12-20.svg" alt="Epsilon decreases from 100 percent toward zero as the earlier-afterstate replay half-life rises from one toward five iterations">
+        <figcaption>Configured schedules for 2026-12-20_selfplay_2k_adaptive_replay_v1, not measured run results. The final throw remains plain greedy; replay changes apply when previously retained rows are sampled at each iteration.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Self-play with decaying exploration</h2>
+      <p>Prepared a 100-iteration model-versus-itself experiment starting from random weights, with epsilon halving every 10 iterations and a 10-by-10 throw grid. Throw-9 afterstates use replay half-life 10, earlier afterstates use half-life 1, and each checkpoint is evaluated against safe greedy.</p>
+      <figure>
+        <img src="assets/selfplay_epsilon_halflife10_2026-12-20.svg" alt="Exploration epsilon falls from 100 percent at iteration 1 to about 0.105 percent at iteration 100">
+        <figcaption>Configured schedule for 2026-12-20_selfplay_epsilon_halflife10_v1; values describe the process, not measured run results. The final throw remains plain greedy and is excluded from training afterstates.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
       <h2>Physics compaction and larger batches</h2>
       <p>The merged self-play process uses stopped-row compaction and raises the physics batch cap from 48,000 to 96,000 rows. Boundary removal and model-afterstate selection remain enabled.</p>
       <figure>

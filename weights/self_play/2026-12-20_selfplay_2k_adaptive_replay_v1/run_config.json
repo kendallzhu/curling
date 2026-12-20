@@ -1,0 +1,302 @@
+{
+  "category": "self_play",
+  "config": {
+    "batch_size": 500,
+    "earlier_halflife_final": 5.0,
+    "epsilon": 1.0,
+    "epsilon_halflife": 5.0,
+    "exploration_temperature": 0.1,
+    "freeze_normalizer": false,
+    "grid_size": [
+      10,
+      10
+    ],
+    "halflife": 1.0,
+    "hidden_layer_size": 20,
+    "last_afterstate_halflife": 10.0,
+    "learning_rate": 0.05,
+    "learning_rate_schedule": "constant",
+    "max_stones": 10,
+    "model_vs_greedy_game_fraction": 0.0,
+    "model_vs_plain_greedy_game_fraction": 0.0,
+    "num_iterations": 50,
+    "num_states": 2000,
+    "num_stones_per_side": 5,
+    "perturbations": {
+      "angle_offsets_deg": [
+        0.0,
+        -0.2,
+        0.2,
+        -0.4,
+        0.4,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probabilities": [
+        0.3,
+        0.15,
+        0.15,
+        0.05,
+        0.05,
+        0.1,
+        0.1,
+        0.05,
+        0.05
+      ],
+      "speed_offsets": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.02,
+        0.02,
+        -0.04,
+        0.04
+      ]
+    },
+    "retain_late_afterstates": false,
+    "robust_top_fraction": 0.05,
+    "start_turn": 0,
+    "training_iterations": 10
+  },
+  "initial_dataset": null,
+  "initial_model": "weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1/checkpoints/m_0.npz",
+  "initial_training_stats": null,
+  "network_training": {
+    "batch_size": 500,
+    "hidden_layer_size": 20,
+    "iterations_per_checkpoint": 10,
+    "learning_rate": 0.05,
+    "learning_rate_schedule": "constant",
+    "loss": "softmax cross-entropy",
+    "normalizer_mode": "refit from the combined training data for each checkpoint",
+    "optimizer": "mini-batch gradient descent",
+    "regularization": 0.0,
+    "seed": "run seed + checkpoint index; batch shuffle uses seed + epoch"
+  },
+  "notebook_parameters": {
+    "N": 5,
+    "artifacts": {
+      "data_root": "datasets",
+      "diagnostic_output_dir": null,
+      "initial_dataset": null,
+      "initial_model": "weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1/checkpoints/m_0.npz",
+      "self_play_artifact_dir": "self_play_N5_2026-12-20_selfplay_2k_adaptive_replay_v1",
+      "self_play_weights_dir": "weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1",
+      "sequential_artifact_dir": "sequential_training/fresh_random_initialization",
+      "sequential_weights_dir": "weights/sequential_training/fresh_random_initialization"
+    },
+    "initial_sequential_training": {
+      "grid_size": [
+        10,
+        10
+      ],
+      "network_training": {
+        "batch_shuffle_seed": "model index + iteration",
+        "batch_size": 100,
+        "hidden_layer_size": 20,
+        "learning_rate_schedule": "0.5 * (1 + cos(pi * iteration / num_training_iterations))",
+        "loss": "softmax cross-entropy",
+        "optimizer": "mini-batch gradient descent",
+        "regularization": 0.0,
+        "validation_fraction": 0.2
+      },
+      "num_training_iterations": 60,
+      "perturbations": {
+        "angle_offsets_deg": [
+          0.0,
+          -0.2,
+          0.2,
+          -0.4,
+          0.4,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "probabilities": [
+          0.3,
+          0.15,
+          0.15,
+          0.05,
+          0.05,
+          0.1,
+          0.1,
+          0.05,
+          0.05
+        ],
+        "speed_offsets": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.02,
+          0.02,
+          -0.04,
+          0.04
+        ]
+      },
+      "policy_comparison_num_sims": 5,
+      "random_throw_count": 432,
+      "resume_from": null,
+      "robust_top_fraction": 0.05,
+      "rows_per_model": 20000,
+      "run_name": "fresh_random_initialization",
+      "state_generator_version": "turn_based",
+      "training_data_generation": {
+        "method": "Sample second-to-last-turn boards, select the final throw, and label each board with the resulting team-0 net score.",
+        "rows_per_model": 20000
+      },
+      "training_stages": 1,
+      "turn": 9
+    },
+    "seed": 42,
+    "self_play": {
+      "config": {
+        "batch_size": 500,
+        "earlier_halflife_final": 5.0,
+        "epsilon": 1.0,
+        "epsilon_halflife": 5.0,
+        "exploration_temperature": 0.1,
+        "freeze_normalizer": false,
+        "grid_size": [
+          10,
+          10
+        ],
+        "halflife": 1.0,
+        "hidden_layer_size": 20,
+        "last_afterstate_halflife": 10.0,
+        "learning_rate": 0.05,
+        "learning_rate_schedule": "constant",
+        "max_stones": 10,
+        "model_vs_greedy_game_fraction": 0.0,
+        "model_vs_plain_greedy_game_fraction": 0.0,
+        "num_iterations": 50,
+        "num_states": 2000,
+        "num_stones_per_side": 5,
+        "perturbations": {
+          "angle_offsets_deg": [
+            0.0,
+            -0.2,
+            0.2,
+            -0.4,
+            0.4,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "probabilities": [
+            0.3,
+            0.15,
+            0.15,
+            0.05,
+            0.05,
+            0.1,
+            0.1,
+            0.05,
+            0.05
+          ],
+          "speed_offsets": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            -0.02,
+            0.02,
+            -0.04,
+            0.04
+          ]
+        },
+        "retain_late_afterstates": false,
+        "robust_top_fraction": 0.05,
+        "start_turn": 0,
+        "training_iterations": 10
+      },
+      "evaluation_games_per_seat": 200,
+      "resume_from": null,
+      "run_name": "2026-12-20_selfplay_2k_adaptive_replay_v1"
+    }
+  },
+  "run_config_version": 2,
+  "run_name": "2026-12-20_selfplay_2k_adaptive_replay_v1",
+  "seed": 42,
+  "training_data_generation": {
+    "earlier_halflife_final": 5.0,
+    "final_turn_policy": "actual-score throw selection",
+    "label": "Final net score for team 0, copied to selected after-throw states.",
+    "labeled_states_per_start_state": "One after each model throw before the final greedy throw; both teams count in self-play.",
+    "last_afterstate_halflife": 10.0,
+    "model_controlled_turns": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "model_vs_greedy_game_fraction": 0.0,
+    "model_vs_greedy_opponent": "safe_greedy",
+    "model_vs_plain_greedy_game_fraction": 0.0,
+    "retain_late_afterstates": false,
+    "retained_previous_row_probability": 0.5,
+    "retention_note": "Rows after the penultimate throw use last_afterstate_halflife; other rows use the iteration's halflife.",
+    "row_selection": "model_afterstates_v1",
+    "sampled_start_states_per_iteration": 2000,
+    "sampled_start_turn": 0,
+    "state_generator_version": "turn_based",
+    "throw_search": {
+      "epsilon": 1.0,
+      "epsilon_halflife": 5.0,
+      "exploration_temperature": 0.1,
+      "grid_size": [
+        10,
+        10
+      ],
+      "perturbations": {
+        "angle_offsets_deg": [
+          0.0,
+          -0.2,
+          0.2,
+          -0.4,
+          0.4,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "probabilities": [
+          0.3,
+          0.15,
+          0.15,
+          0.05,
+          0.05,
+          0.1,
+          0.1,
+          0.05,
+          0.05
+        ],
+        "speed_offsets": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.02,
+          0.02,
+          -0.04,
+          0.04
+        ]
+      },
+      "robust_top_fraction": 0.05
+    }
+  }
+}

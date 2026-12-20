@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="360" viewBox="0 0 850 360" role="img" aria-labelledby="title desc">
+  <title id="title">Configured self-play exploration schedule</title>
+  <desc id="desc">Epsilon starts at 100 percent and halves every 10 iterations, reaching approximately 0.105 percent at iteration 100.</desc>
+  <rect width="850" height="360" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="425" y="27" text-anchor="middle" font-size="20">Configured exploration: half-life 10 iterations</text>
+    <text x="425" y="329" text-anchor="middle" font-size="15">Self-play iteration (number)</text>
+    <text x="20" y="170" text-anchor="middle" font-size="15" transform="rotate(-90 20 170)">Random model throws (%)</text>
+    <g font-size="13" text-anchor="end">
+      <text x="78" y="294">0</text><text x="78" y="239">25</text>
+      <text x="78" y="184">50</text><text x="78" y="129">75</text><text x="78" y="74">100</text>
+    </g>
+    <g font-size="13" text-anchor="middle">
+      <text x="90" y="309">1</text><text x="250" y="309">26</text>
+      <text x="410" y="309">51</text><text x="570" y="309">76</text><text x="724" y="309">100</text>
+    </g>
+    <text x="505" y="70" font-size="13">epsilon = 2^(-(iteration - 1) / 10)</text>
+    <text x="560" y="90" font-size="13">Iteration 100: 0.105%</text>
+    <text x="425" y="351" text-anchor="middle" font-size="12">Source: 2026-12-20_selfplay_epsilon_halflife10_v1 configuration; not measured</text>
+  </g>
+  <g stroke="#d9e0e8" fill="none">
+    <path d="M90 290H724 M90 235H724 M90 180H724 M90 125H724 M90 70H724"/>
+  </g>
+  <path d="M90 70V290H724" stroke="#17324d" stroke-width="2" fill="none"/>
+  <polyline points="90,70 154,180 218,235 282,262.5 346,276.25 410,283.125 474,286.5625 538,288.28125 602,289.1406 666,289.5703 724,289.7697" stroke="#187a78" stroke-width="3" fill="none"/>
+</svg>

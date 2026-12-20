@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="370" viewBox="0 0 850 370" role="img" aria-labelledby="title desc">
+  <title id="title">Configured exploration and replay schedules</title>
+  <desc id="desc">Epsilon decays from 100 percent to approximately 0.112 percent across 50 iterations. Earlier-afterstate replay half-life rises from one to approximately five iterations.</desc>
+  <rect width="850" height="370" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="425" y="27" text-anchor="middle" font-size="20">Self-play exploration and replay schedules</text>
+    <text x="210" y="52" text-anchor="middle" font-size="15">Random model throws</text>
+    <text x="605" y="52" text-anchor="middle" font-size="15">Earlier-afterstate replay</text>
+    <text x="14" y="170" text-anchor="middle" font-size="13" transform="rotate(-90 14 170)">Epsilon (%)</text>
+    <text x="409" y="170" text-anchor="middle" font-size="13" transform="rotate(-90 409 170)">Replay half-life (iterations)</text>
+    <text x="210" y="316" text-anchor="middle" font-size="13">Self-play iteration</text>
+    <text x="605" y="316" text-anchor="middle" font-size="13">Self-play iteration</text>
+    <g font-size="12" text-anchor="end">
+      <text x="65" y="274">0</text><text x="65" y="174">50</text><text x="65" y="74">100</text>
+      <text x="460" y="274">1</text><text x="460" y="174">3</text><text x="460" y="74">5</text>
+    </g>
+    <g font-size="12" text-anchor="middle">
+      <text x="75" y="291">1</text><text x="207" y="291">25</text><text x="345" y="291">50</text>
+      <text x="470" y="291">1</text><text x="602" y="291">25</text><text x="740" y="291">50</text>
+    </g>
+    <text x="425" y="351" text-anchor="middle" font-size="12">Source: 2026-12-20_selfplay_2k_adaptive_replay_v1 configuration; not measured</text>
+  </g>
+  <g stroke="#d9e0e8" fill="none">
+    <path d="M75 270H345 M75 170H345 M75 70H345 M470 270H740 M470 170H740 M470 70H740"/>
+  </g>
+  <g stroke="#17324d" stroke-width="2" fill="none">
+    <path d="M75 70V270H345"/><path d="M470 70V270H740"/>
+  </g>
+  <polyline points="75,70 103,170 130,220 158,245 185,257.5 213,263.75 240,266.875 268,268.438 295,269.219 323,269.609 345,269.776" stroke="#187a78" stroke-width="3" fill="none"/>
+  <polyline points="470,270 498,170 525,120 553,95 580,82.5 608,76.25 635,73.125 663,71.562 690,70.781 718,70.391 740,70.224" stroke="#4a8cac" stroke-width="3" fill="none"/>
+</svg>

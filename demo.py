@@ -415,7 +415,7 @@ if __name__ == "__main__":
     checkpoint_path = (
         replay_metadata["model_checkpoint"]
         if replay_metadata is not None
-        else "weights/self_play/2026-12-19_constant_lr_0p05_1000_games_retain_late_grid20_v1/checkpoints/m_40.npz"
+        else "weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1/checkpoints/m_50.npz"
     )
     v_network, v_normalizer = curling_nn.load_v_weights(checkpoint_path)
     if replay_metadata is not None:

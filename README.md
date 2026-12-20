@@ -24,7 +24,7 @@ Record 50 games against safe greedy with the model without hammer. This uses
 the head-to-head evaluation settings and sorts games by model score, worst first:
 
 ```bash
-venv/bin/python self_play_evaluation.py --checkpoint weights/self_play/2026-12-19_constant_lr_0p05_1000_games_retain_late_v1/checkpoints/m_40.npz --output stats/head_to_head_replays.npz
+venv/bin/python self_play_evaluation.py --checkpoint weights/self_play/2026-12-20_selfplay_2k_adaptive_replay_v1/checkpoints/m_50.npz --output stats/head_to_head_replays.npz
 venv/bin/python demo.py --replay stats/head_to_head_replays.npz
 ```
 
