@@ -1,0 +1,5 @@
+{
+  "completed_through": 40,
+  "max_stones": 10,
+  "safe_greedy_only": true
+}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="420" viewBox="0 0 850 420" role="img" aria-labelledby="title desc">
+  <title id="title">Exact throw candidates per board</title>
+  <desc id="desc">The 10 by 10 grid tests 200 candidates and the 20 by 20 grid tests 800 candidates, counting both curl directions.</desc>
+  <rect width="850" height="420" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="425" y="30" text-anchor="middle" font-size="20">Configured exact throw candidates per board</text>
+    <text x="425" y="403" text-anchor="middle" font-size="15">Training and evaluation grid (angles by speeds)</text>
+    <text x="18" y="196" text-anchor="middle" font-size="15" transform="rotate(-90 18 196)">Candidates (throws per board)</text>
+    <g font-size="13" text-anchor="end">
+      <text x="79" y="354">0</text><text x="79" y="287">200</text><text x="79" y="220">400</text>
+      <text x="79" y="153">600</text><text x="79" y="86">800</text>
+    </g>
+    <g font-size="15" text-anchor="middle">
+      <text x="270" y="373">10 × 10</text><text x="575" y="373">20 × 20</text>
+      <text x="270" y="272">200</text><text x="575" y="70">800</text>
+    </g>
+    <text x="832" y="400" text-anchor="end" font-size="12">Source: configured grid sizes</text>
+  </g>
+  <g stroke="#d9e0e8" stroke-width="1">
+    <path d="M88 350H745 M88 283H745 M88 216H745 M88 149H745 M88 82H745"/>
+  </g>
+  <path d="M88 65V350H745" fill="none" stroke="#17324d" stroke-width="2"/>
+  <rect x="210" y="283" width="120" height="67" fill="#4a8cac"/>
+  <rect x="515" y="82" width="120" height="268" fill="#187a78"/>
+</svg>

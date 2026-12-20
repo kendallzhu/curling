@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500" role="img" aria-labelledby="title desc">
+  <title id="title">Learning rate across two self-play checkpoints</title>
+  <desc id="desc">The old schedule resets cosine decay from 0.5 to near zero, while the experiment uses a constant 0.05 rate.</desc>
+  <rect width="900" height="500" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="450" y="35" text-anchor="middle" font-size="24" font-weight="bold">Learning rate by training epoch</text>
+    <text x="450" y="60" text-anchor="middle" font-size="14">Configured process for constant-LR experiment</text>
+  </g>
+  <g stroke="#9aa6b2" stroke-width="2">
+    <line x1="105" y1="390" x2="830" y2="390"/>
+    <line x1="105" y1="90" x2="105" y2="390"/>
+  </g>
+  <g stroke="#d9e0e8" stroke-width="1">
+    <line x1="105" y1="90" x2="830" y2="90"/>
+    <line x1="105" y1="165" x2="830" y2="165"/>
+    <line x1="105" y1="240" x2="830" y2="240"/>
+    <line x1="105" y1="315" x2="830" y2="315"/>
+  </g>
+  <g font-family="sans-serif" font-size="14" fill="#52606d">
+    <text x="97" y="394" text-anchor="end">0.00</text>
+    <text x="97" y="319" text-anchor="end">0.125</text>
+    <text x="97" y="244" text-anchor="end">0.25</text>
+    <text x="97" y="169" text-anchor="end">0.375</text>
+    <text x="97" y="94" text-anchor="end">0.50</text>
+    <text x="105" y="418" text-anchor="middle">1</text>
+    <text x="282" y="418" text-anchor="middle">5</text>
+    <text x="465" y="418" text-anchor="middle">10</text>
+    <text x="502" y="418" text-anchor="middle">1</text>
+    <text x="675" y="418" text-anchor="middle">5</text>
+    <text x="830" y="418" text-anchor="middle">10</text>
+    <text x="280" y="452" text-anchor="middle">Checkpoint A epoch</text>
+    <text x="680" y="452" text-anchor="middle">Checkpoint B epoch</text>
+    <text transform="translate(32 240) rotate(-90)" text-anchor="middle">Learning rate (unitless SGD step size)</text>
+  </g>
+  <polyline points="105,90 141,97 177,119 213,151 249,192 285,238 321,284 357,326 393,357 429,383 465,390 502,90 538,97 574,119 610,151 646,192 682,238 718,284 754,326 790,357 826,383 830,390"
+            fill="none" stroke="#c05640" stroke-width="4"/>
+  <line x1="105" y1="360" x2="830" y2="360" stroke="#187a78" stroke-width="5"/>
+  <line x1="483" y1="85" x2="483" y2="390" stroke="#667085" stroke-width="2" stroke-dasharray="5 5"/>
+  <g font-family="sans-serif" font-size="15" fill="#202833">
+    <line x1="550" y1="110" x2="600" y2="110" stroke="#c05640" stroke-width="4"/>
+    <text x="610" y="115">Restarted cosine baseline</text>
+    <line x1="550" y1="140" x2="600" y2="140" stroke="#187a78" stroke-width="5"/>
+    <text x="610" y="145">Constant 0.05 experiment</text>
+  </g>
+  <text x="105" y="480" font-family="sans-serif" font-size="13" fill="#667085">No run results. Baseline and experiment curves show configured schedules only.</text>
+</svg>

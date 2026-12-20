@@ -186,6 +186,9 @@ def finish_robust_throw_selection(
     random_candidates_must_be_within: float = 0.1,
     rng: np.random.Generator | None = None,
     temperature: float | None = None,
+    on_selection: Callable[
+        [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
+    ] | None = None,
 ) -> tuple[Throws, np.ndarray, np.ndarray]:
     """Finish a prepared robust search from its simulated perturbed scores."""
     if randomly_pick_between_top_n < 1:
@@ -220,6 +223,8 @@ def finish_robust_throw_selection(
         * prepared.num_sims
         + np.arange(prepared.num_sims)
     )
+    if on_selection is not None:
+        on_selection(prepared, weighted_scores, chosen)
     return (
         Throws(
             angle_deg=prepared.candidate_throws.angle_deg[chosen],
@@ -279,6 +284,9 @@ def _select_robust_throws_and_scores(
     random_candidates_must_be_within: float = 0.1,
     rng: np.random.Generator | None = None,
     temperature: float | None = None,
+    on_selection: Callable[
+        [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
+    ] | None = None,
 ) -> tuple[Throws, np.ndarray, np.ndarray]:
     """Choose top exact candidates by their weighted perturbed value.
 
@@ -307,6 +315,7 @@ def _select_robust_throws_and_scores(
         random_candidates_must_be_within=random_candidates_must_be_within,
         rng=rng,
         temperature=temperature,
+        on_selection=on_selection,
     )
 
 
@@ -322,6 +331,9 @@ def select_robust_throws(
     random_candidates_must_be_within: float = 0.1,
     rng: np.random.Generator | None = None,
     temperature: float | None = None,
+    on_selection: Callable[
+        [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
+    ] | None = None,
 ) -> Throws:
     """Choose top exact candidates by their weighted perturbed value."""
     selected_throws, _, _ = _select_robust_throws_and_scores(
@@ -335,6 +347,7 @@ def select_robust_throws(
         random_candidates_must_be_within=random_candidates_must_be_within,
         rng=rng,
         temperature=temperature,
+        on_selection=on_selection,
     )
     return selected_throws
 

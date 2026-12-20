@@ -28,6 +28,150 @@
   </header>
   <main>
     <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="twenty-grid-experiment">Twenty-by-twenty search experiment</h2>
+      <p>Prepared a separate run with 20-by-20 candidate grids in both training and evaluation, matching the demo's Bot NN grid size. The initial checkpoint and all other training settings remain unchanged from the late-retention run.</p>
+      <figure>
+        <img src="assets/search_grid_20_2026-12-19.svg" alt="Exact throw candidates per board increase from 200 to 800">
+        <figcaption>Configured candidate counts for the late-retention baseline and grid-20 experiment, including both curl directions. The figure illustrates the process, not measured runtime or results; the heatmap uses a separate 41-by-41 grid.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="retain-late-afterstates">Retaining late afterstates</h2>
+      <p>Prepared a separate safe-greedy run that retains every model afterstate from throws 8 and 9 while keeping the existing half-life of one for earlier rows. Other training settings remain unchanged, but dataset size and optimizer updates will grow as the late rows accumulate.</p>
+      <figure>
+        <img src="assets/retain_late_afterstates_2026-12-19.svg" alt="Estimated training rows increase from 4500 at checkpoint 1 to 47000 at checkpoint 40">
+        <figcaption>Process estimate for 1000 balanced games per checkpoint, starting without replay data: 1000 late rows are retained per checkpoint, while 3500 earlier fresh rows follow half-life-one replay. Random retention makes actual earlier-row counts vary; this is not measured run data.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="halflife-one-replay">Halflife-one replay</h2>
+      <p>Prepared a run using the existing replay mechanism with halflife 1: all 4500 current rows are combined with 50% of the previous mixed dataset. Batch size, 10 epochs, 0.05 constant learning rate, rollout count, and live evaluation remain unchanged.</p>
+      <figure>
+        <img src="assets/fixed_half_replay_2026-12-19.svg" alt="All 4500 current rows plus geometrically retained replay rows with halflife one">
+        <figcaption>Configured process only: replay rows accumulate geometrically toward roughly 4500 at steady state, while all 4500 fresh rows remain in every checkpoint.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="larger-training-sample">Larger training sample with matched update count</h2>
+      <p>Prepared a 1000-game-per-checkpoint run while raising batch size from 100 to 500, preserving about 90 optimizer updates across 10 epochs. Learning rate remains constant at 0.05; normalizer behavior, replay, exploration, opponent, and live evaluation are unchanged.</p>
+      <figure>
+        <img src="assets/larger_training_sample_2026-12-19.svg" alt="Independent games increase fivefold while total optimizer updates remain about constant">
+        <figcaption>Expected rollout rows and batches per epoch: 200 games produce 900 rows and 9 batches of 100, while 1000 games produce 4500 rows and 9 batches of 500. The plot illustrates configured process, not measured results.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="larger-live-evaluation-sample">Larger live-evaluation sample</h2>
+      <p>Increased each live checkpoint comparison from 50 to 100 games per seat against safe greedy while preserving the 200-game training sample and every optimizer setting. The larger fixed-seed evaluation should reduce noise without changing rollout targets or weights.</p>
+      <figure>
+        <img src="assets/larger_live_evaluation_2026-12-19.svg" alt="Live evaluation games per seat rise from 50 to 100 while training games remain 200">
+        <figcaption>Configured games per checkpoint. Training remains 200 games; evaluation rises from 100 total games to 200 total games across the two balanced seats.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="constant-learning-rate-experiment">Constant-learning-rate experiment</h2>
+      <p>Prepared a clean 40-checkpoint run that reverts to baseline normalization and changes only the optimizer schedule from checkpoint-restarted cosine decay to a constant learning rate of 0.05. Game generation, fresh-only replay, exploration, opponent, network size, and training-epoch count remain unchanged.</p>
+      <figure>
+        <img src="assets/constant_lr_experiment_2026-12-19.svg" alt="Baseline cosine learning rate resets at each checkpoint while the experiment stays constant at 0.05">
+        <figcaption>Configured learning-rate sequence across two checkpoints. The baseline line uses the existing 0.5 peak cosine formula; the experiment line uses a constant 0.05 rate.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="frozen-normalizer-experiment">Frozen-normalizer experiment</h2>
+      <p>Prepared one isolated run that keeps the supplied checkpoint normalizer fixed while preserving the 200 fresh safe-greedy games, replay setting, exploration, optimizer schedule, and 10 training epochs. No run results exist yet; the new paths separate this experiment from the active fresh-only baseline.</p>
+      <figure>
+        <img src="assets/frozen_normalizer_experiment_2026-12-19.svg" alt="Feature normalizer scale stays constant across checkpoints in the frozen experiment">
+        <figcaption>Conceptual relative feature scale by checkpoint for the prepared run. The baseline line is illustrative rather than measured; the experiment line shows the intended constant normalization coordinate system.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="fresh-only-sgreedy-run">Clean fresh-only safe-greedy run</h2>
+      <p>The notebook now starts a separate 40-checkpoint run from random-play checkpoint 40, with epsilon 0.05 against safe greedy and no replay-row mixing. Each checkpoint generates 900 labeled model afterstates, yielding nine batches of 100 rows per training epoch.</p>
+      <figure>
+        <img src="assets/fresh_only_sgreedy_batches_2026-12-19.svg" alt="Nine minibatches of 100 rows make up each fresh-only checkpoint dataset">
+        <figcaption>Expected row count under the configured 200 balanced games: 500 team-0 model afterstates plus 400 team-1 non-final model afterstates. The diagram shows configured batch sizing, not measured run results.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-19">2026-12-19</time>
+      <h2 id="fresh-only-replay-switch">Optional fresh-only training data</h2>
+      <p>Self-play replay mixing can now be disabled by setting the single <code>halflife</code> parameter to zero. Positive values keep the existing geometric retention behavior, while negative values are rejected.</p>
+      <figure>
+        <img src="assets/replay_halflife_control_2026-12-19.svg" alt="Replay retention probability rises from zero at halflife zero toward one as halflife increases">
+        <figcaption>Retention probability is 0 at halflife 0 and 2^(-1/halflife) for positive values. This is a configured control curve, not measured run data.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="sgreedy-resume-60">Continuing safe-greedy training through checkpoint 60</h2>
+      <p>The safe-greedy run completed 20 checkpoints, with checkpoint 20 training cross-entropy of 0.9374 nats. The notebook now resumes from checkpoint 20 and its retained replay data for 40 additional checkpoints, preserving the existing training and evaluation settings.</p>
+      <figure>
+        <img src="assets/sgreedy_resume_60_2026-12-13.svg" alt="Twenty completed training checkpoints and forty additional checkpoints planned">
+        <figcaption>Completed and configured additional checkpoints for 2026-12-13_random_init_sgreedy_epsilon_0p05_v1; the 40 additional checkpoints have not yet been run.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="sgreedy-epsilon-five-percent">Training against safe greedy with 5% exploration</h2>
+      <p>The notebook now starts from random-play checkpoint 40 and plays every training game against safe greedy, using epsilon 0.05 on model-controlled non-final throws. Model seats are balanced, the final training throw remains greedy, and checkpoint evaluations use no epsilon-random throws.</p>
+      <figure>
+        <img src="assets/sgreedy_epsilon_five_percent_2026-12-13.svg" alt="Configured 100 games per training checkpoint for each model seat against safe greedy">
+        <figcaption>Configured training games per checkpoint for 2026-12-13_random_init_sgreedy_epsilon_0p05_v1; process illustration, not measured run results.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="epsilon-five-percent-finetune">Fine-tuning with 5% random throws</h2>
+      <p>The notebook now configures 20 self-play checkpoints with epsilon fixed at 0.05, starting from random-play checkpoint 40. The new run uses fresh replay data, keeps the final throw greedy, and evaluates each checkpoint against safe greedy.</p>
+      <figure>
+        <img src="assets/epsilon_five_percent_2026-12-13.svg" alt="Configured random throw probability of 5 percent at all 20 new checkpoints">
+        <figcaption>Configured schedule for 2026-12-13_random_init_epsilon_0p05_v1; not measured run results. The remaining non-final throws use model candidate search.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="checkpoint-live-evaluation">Live checkpoint evaluation against safe greedy</h2>
+      <p>The training notebook now evaluates each saved checkpoint against safe greedy and prints the average model-side score alongside training loss. Each evaluation uses 50 games per seat with a fixed seed and leaves the training policy unchanged.</p>
+      <figure>
+        <img src="assets/checkpoint_live_evaluation_2026-12-13.svg" alt="Configured evaluation game counts per checkpoint: 50 games without hammer and 50 with hammer">
+        <figcaption>Configured games per checkpoint for the self-play training notebook; this is a process illustration, not measured run results.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="epsilon-half-finetune">Fine-tuning with 50% random throws</h2>
+      <p>The notebook now starts from random-play checkpoint 40 and configures 20 new self-play checkpoints with epsilon fixed at 0.5. The new run starts with an empty replay dataset and retains the actual-score greedy final throw.</p>
+      <figure>
+        <img src="assets/epsilon_half_finetune_2026-12-13.svg" alt="Configured random throw probability of 50 percent at all 20 new checkpoints">
+        <figcaption>Configured schedule for 2026-12-13_random_init_epsilon_0p5_v1; not measured run results. The remaining non-final throws use model candidate search.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="epsilon-parameter">Configurable random-throw probability</h2>
+      <p>Training now uses a fixed epsilon parameter to choose random model throws independently for each game. The notebook sets epsilon to 1, preserving its all-random non-final throws and greedy final throw.</p>
+      <figure>
+        <img src="assets/epsilon_probability_2026-12-13.svg" alt="Theoretical random throw percentage rises linearly from zero to one hundred as epsilon increases from zero to one">
+        <figcaption>Expected random-throw fraction for model-controlled non-final turns, not measured run results. Other throws use the existing temperature-based model search.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-13">2026-12-13</time>
+      <h2 id="random-throws-training">Constant random-throw training</h2>
+      <p>The configured run uses random throws on every non-final turn for both sides, starting from random network weights. The final throw remains actual-score greedy, and release perturbations apply to every throw.</p>
+      <figure>
+        <img src="assets/random_throws_schedule_2026-12-13.svg" alt="Schedule showing 100 percent random non-final throws from checkpoint 1 through checkpoint 40">
+        <figcaption>Configured schedule for 2026-12-13_random_throws_v1, not measured run results. The network is trained to predict outcomes under random continuation and does not choose training throws.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
       <time datetime="2026-12-13">2026-12-13</time>
       <h2 id="batched-model-afterstates">Merging batched physics with model afterstates</h2>
       <p>The batched rollout now retains only boards after model throws, preserving the existing afterstate training rule. Physics searches remain batched across game groups and the final throw remains greedy.</p>

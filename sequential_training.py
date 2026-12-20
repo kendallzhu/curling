@@ -255,13 +255,21 @@ def padded_training_data(
     max_stones: int,
     num_stones_per_side: int,
     num_thrown: np.ndarray | None = None,
+    normalizer: dataset.Normalizer | None = None,
 ) -> dataset.TrainingData:
     raw = raw_padded_sheet_state_features(sheet_states, max_stones, num_thrown)
     scores = np.asarray(final_scores, dtype=int).reshape(-1)
     if scores.size != raw.shape[0] or np.any(np.abs(scores) > num_stones_per_side):
         raise ValueError("score labels do not match the dataset")
     answers = (scores[:, None] == np.arange(-num_stones_per_side, num_stones_per_side + 1)).astype(float)
-    normalizer = dataset.Normalizer.from_features(raw)
+    normalizer = (
+        dataset.Normalizer.from_features(raw)
+        if normalizer is None else normalizer
+    )
+    if normalizer.feature_means.shape != (raw.shape[1],):
+        raise ValueError("normalizer feature width does not match the dataset")
+    if normalizer.feature_stdevs.shape != (raw.shape[1],):
+        raise ValueError("normalizer feature width does not match the dataset")
     return dataset.TrainingData(normalizer.normalize(raw), answers, normalizer, raw)
 
 
@@ -279,10 +287,12 @@ class SequentialDataset:
             return self.num_thrown
         return np.full(self.sheet_states.x.shape[0], self.sheet_states.x.shape[1], dtype=int)
 
-    def training_data(self) -> dataset.TrainingData:
+    def training_data(
+        self, normalizer: dataset.Normalizer | None = None
+    ) -> dataset.TrainingData:
         return padded_training_data(
             self.sheet_states, self.final_scores, self.max_stones, self.num_stones_per_side,
-            self.num_thrown,
+            self.num_thrown, normalizer,
         )
 
 

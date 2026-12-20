@@ -57,15 +57,22 @@ def _quit_demo() -> None:
 def _load_replay(path, game_index):
     with np.load(path, allow_pickle=False) as archive:
         metadata = json.loads(str(archive["metadata_json"]))
-        num_games = int(archive["nll"].shape[0])
+        num_games = int(archive["final_score"].shape[0])
         if game_index < 0 or game_index >= num_games:
             raise ValueError(f"replay game index must be in 0..{num_games - 1}")
         game = {name: np.array(archive[name][game_index], copy=True) for name in (
             "pre_x", "pre_y", "pre_velocity_v", "pre_velocity_theta",
             "pre_rotation_directions", "throws",
         )}
+        for name in (
+            "aimed_throws", "search_angles", "search_speeds", "search_curl",
+            "search_exact", "search_weighted", "search_chosen", "release_score",
+        ):
+            if name in archive:
+                game[name] = np.array(archive[name][game_index], copy=True)
         game["first_team"] = int(archive["first_team"][game_index])
-        game["nll"] = float(archive["nll"][game_index])
+        if "nll" in archive:
+            game["nll"] = float(archive["nll"][game_index])
         game["final_score"] = float(archive["final_score"][game_index])
         game["game_index"] = int(archive["game_index"][game_index])
         game["model_team"] = int(metadata["model_team"])
@@ -88,6 +95,41 @@ def _replay_state(game, turn_index):
 def _replay_throw(game, turn_index):
     angle_deg, speed, turn, _y_val, team = game["throws"][turn_index]
     return Throw(float(angle_deg), float(speed), int(turn), int(team))
+
+
+def _print_replay_search(game, turn_index):
+    if "search_chosen" not in game or game["search_chosen"][turn_index] < 0:
+        return
+    chosen = game["search_chosen"][turn_index]
+    exact = game["search_exact"][turn_index]
+    weighted = game["search_weighted"][turn_index]
+    aim = game["aimed_throws"][turn_index]
+    released = game["throws"][turn_index]
+    best_exact = int(np.argmax(exact))
+    best_weighted = int(np.nanargmax(weighted))
+    release_score = (
+        f", released {game['release_score'][turn_index]:+.4f}"
+        if "release_score" in game else ""
+    )
+
+    def candidate(index):
+        return (
+            f"angle {-game['search_angles'][turn_index, index]:+.3f}°, "
+            f"speed {game['search_speeds'][turn_index, index]:.4f} m/s, "
+            f"curl {int(game['search_curl'][turn_index, index]):+d}"
+        )
+
+    print(
+        f"Replay throw {turn_index + 1} (model team {game['model_team']}): "
+        f"aim {candidate(chosen)}; release angle {-released[0]:+.3f}°, "
+        f"speed {released[1]:.4f} m/s; "
+        f"release offset angle {-(released[0] - aim[0]):+.3f}°, "
+        f"speed {released[1] - aim[1]:+.4f} m/s\n"
+        f"  Chosen: exact {exact[chosen]:+.4f}, weighted {weighted[chosen]:+.4f}"
+        f"{release_score}\n"
+        f"  Best exact: {exact[best_exact]:+.4f}, {candidate(best_exact)}\n"
+        f"  Best weighted: {weighted[best_weighted]:+.4f}, {candidate(best_weighted)}"
+    )
 
 
 def _undo_replay_turn(ui_state):
@@ -301,13 +343,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--replay",
         type=str,
-        help="Open a game_search.py archive and step through its actual throws",
+        help="Open a replay archive and step through its actual throws",
     )
     parser.add_argument(
         "--replay-game",
         type=int,
         default=0,
-        help="Zero-based index in the archive's descending-NLL replay list",
+        help="Zero-based index in the replay archive",
     )
     args = parser.parse_args()
 
@@ -338,13 +380,14 @@ if __name__ == "__main__":
     checkpoint_path = (
         replay_metadata["model_checkpoint"]
         if replay_metadata is not None
-        else "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_60.npz"
+        else "weights/self_play/2026-12-19_constant_lr_0p05_1000_games_retain_late_grid20_v1/checkpoints/m_40.npz"
     )
     v_network, v_normalizer = curling_nn.load_v_weights(checkpoint_path)
     if replay_metadata is not None:
+        nll_text = f" · NLL {replay_game['nll']:.2f}" if "nll" in replay_game else ""
         pygame.display.set_caption(
             f"Curling replay · game {replay_game['game_index']} · "
-            f"NLL {replay_game['nll']:.2f} · recorded model score {replay_game['final_score']:+.0f}"
+            f"recorded model score {replay_game['final_score']:+.0f}{nll_text}"
         )
 
     next_team_to_play = int(
@@ -544,6 +587,7 @@ if __name__ == "__main__":
                     ui_state.angle_val = -actual_throw.angle_deg
                     ui_state.speed_val = actual_throw.speed
                     ui_state.turn_val = actual_throw.turn
+                    _print_replay_search(replay_game, replay_turn)
                 replay_controls_turn = replay_turn
 
         repeated_selection = possible_throws_window.repeat_arrow_if_due(

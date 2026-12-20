@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="420" viewBox="0 0 850 420" role="img" aria-labelledby="title desc">
+  <title id="title">Estimated training dataset size with late-afterstate retention</title>
+  <desc id="desc">Late rows grow by 1000 per checkpoint. Earlier rows approach 7000 with half-life one.</desc>
+  <rect width="850" height="420" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="425" y="30" text-anchor="middle" font-size="20">Estimated training rows, not measured</text>
+    <text x="425" y="399" text-anchor="middle" font-size="15">Training checkpoint (number)</text>
+    <text x="18" y="195" text-anchor="middle" font-size="15" transform="rotate(-90 18 195)">Training dataset (rows)</text>
+    <g font-size="13" text-anchor="end">
+      <text x="77" y="354">0</text><text x="77" y="294">10,000</text><text x="77" y="234">20,000</text>
+      <text x="77" y="174">30,000</text><text x="77" y="114">40,000</text><text x="77" y="54">50,000</text>
+    </g>
+    <g font-size="14" text-anchor="middle">
+      <text x="180" y="373">1</text><text x="340" y="373">10</text>
+      <text x="500" y="373">20</text><text x="660" y="373">40</text>
+      <text x="180" y="312">4,500</text><text x="340" y="237">~17,000</text>
+      <text x="500" y="177">~27,000</text><text x="660" y="57">~47,000</text>
+    </g>
+    <text x="568" y="397" font-size="12">Source: configured replay process</text>
+  </g>
+  <g stroke="#d9e0e8" stroke-width="1">
+    <path d="M85 350H745 M85 290H745 M85 230H745 M85 170H745 M85 110H745 M85 50H745"/>
+  </g>
+  <path d="M85 50V350H745" fill="none" stroke="#17324d" stroke-width="2"/>
+  <g fill="#4a8cac">
+    <rect x="140" y="329" width="80" height="21"/><rect x="300" y="308" width="80" height="42"/>
+    <rect x="460" y="308" width="80" height="42"/><rect x="620" y="308" width="80" height="42"/>
+  </g>
+  <g fill="#187a78">
+    <rect x="140" y="323" width="80" height="6"/><rect x="300" y="248" width="80" height="60"/>
+    <rect x="460" y="188" width="80" height="120"/><rect x="620" y="68" width="80" height="240"/>
+  </g>
+  <g font-family="sans-serif" font-size="13" fill="#17324d">
+    <rect x="105" y="64" width="13" height="13" fill="#187a78"/><text x="125" y="75">Late rows (retained)</text>
+    <rect x="105" y="84" width="13" height="13" fill="#4a8cac"/><text x="125" y="95">Earlier rows (estimated)</text>
+  </g>
+</svg>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any, TypedDict, cast
@@ -12,8 +13,8 @@ import dataset
 import scoring
 import state
 from bot import (
-    DEFAULT_THROW_PERTURBATIONS, ThrowPerturbations, ThrowsGridSearcher,
-    perturb_throws,
+    DEFAULT_THROW_PERTURBATIONS, RobustThrowSelectionBatch, ThrowPerturbations,
+    ThrowsGridSearcher, perturb_throws,
 )
 import sequential_training as seq
 from self_play_policy import (
@@ -113,6 +114,9 @@ def _rollout_policy_group(
     perturbation_seed: int = 0,
     search_seed: int = 0,
     opponent: str = "greedy",
+    recorded_states: list[state.SheetStates] | None = None,
+    recorded_aims: list[np.ndarray] | None = None,
+    recorded_searches: list[dict[str, Any]] | None = None,
 ) -> tuple[np.ndarray, list[list[state.Throw]] | None]:
     """Roll out a policy group and optionally retain each game's throws.
 
@@ -135,10 +139,30 @@ def _rollout_policy_group(
         )
     elif opponent != "greedy":
         raise ValueError(f"opponent must be 'greedy' or 'safe_greedy', got {opponent!r}")
+    def record_search(
+        prepared: RobustThrowSelectionBatch,
+        weighted_scores: np.ndarray,
+        chosen: np.ndarray,
+    ) -> None:
+        assert recorded_searches is not None
+        n = prepared.num_sims
+        weighted = np.full_like(prepared.scores, np.nan, dtype=float)
+        np.put_along_axis(weighted, prepared.top_candidates, weighted_scores, axis=0)
+        recorded_searches.append({
+            "turn": prepared.sheet_states.x.shape[1],
+            "angles": prepared.candidate_throws.angle_deg.reshape(-1, n).T.copy(),
+            "speeds": prepared.candidate_throws.speed.reshape(-1, n).T.copy(),
+            "curl": prepared.candidate_throws.turn.reshape(-1, n).T.copy(),
+            "exact": prepared.scores.T.copy(),
+            "weighted": weighted.T,
+            "chosen": chosen // n,
+        })
+
     model_policy = None if model is None or normalizer is None else model_throw_policy(
         model, normalizer, searcher, max_stones=max_stones,
         perturbations=perturbations, robust_top_fraction=robust_top_fraction,
         rng=selection_rng,
+        on_selection=record_search if recorded_searches is not None else None,
     )
     throw_history = [[] for _ in range(initial_states.x.shape[0])] if record_throws else None
     # The supplied state contains all stones from earlier turns. This also
@@ -146,12 +170,18 @@ def _rollout_policy_group(
     # turn-7-through-10 single-turn comparisons.
     first_turn = initial_states.x.shape[1] + 1
     for turn in range(first_turn, max_stones + 1):
+        if recorded_states is not None:
+            recorded_states.append(current)
         team = int(current.next_team_to_play()[0])
         if turn in model_turns:
             assert model_policy is not None
             throws = model_policy(current, team)
         else:
             throws = greedy_policy(current, team)
+        if recorded_aims is not None:
+            recorded_aims.append(np.column_stack((
+                throws.angle_deg, throws.speed, throws.turn, throws.y_val, throws.team,
+            )))
         throws = perturb_throws(throws, perturbations, perturbation_rng)
         if throw_history is not None:
             for game_index in range(len(throw_history)):
@@ -159,7 +189,46 @@ def _rollout_policy_group(
         current = seq.cached_physics.run_until_stopping(
             sheet_states=current, throws=throws
         )
+        if recorded_searches is not None and turn in model_turns:
+            assert model is not None and normalizer is not None
+            features = seq.raw_padded_sheet_state_features(current, max_stones)
+            output = model.run(normalizer.normalize(features)[:, :, None])
+            predicted = model.expected_score(output)
+            recorded_searches[-1]["release_score"] = (
+                predicted if model_team == 0 else -predicted
+            )
     return scoring.get_net_score_for_team(current, model_team), throw_history
+
+
+def _head_to_head_group(
+    start_states: state.SheetStates,
+    model,
+    normalizer: dataset.Normalizer | None,
+    *,
+    model_team: int,
+    start_turn: int,
+    max_stones: int,
+    grid_size: tuple[int, int],
+    seed: int,
+    opponent: str,
+    record_throws: bool,
+    recorded_states: list[state.SheetStates] | None = None,
+    recorded_aims: list[np.ndarray] | None = None,
+    recorded_searches: list[dict[str, Any]] | None = None,
+) -> tuple[np.ndarray, list[list[state.Throw]] | None]:
+    return _rollout_policy_group(
+        start_states, model, normalizer,
+        model_turns=frozenset(
+            turn for turn in range(start_turn + 1, max_stones)
+            if model is not None and turn % 2 == 1 - model_team
+        ),
+        model_team=model_team, grid_size=grid_size, max_stones=max_stones,
+        record_throws=record_throws, opponent=opponent,
+        search_seed=_evaluation_search_seed(seed, f"head_to_head_team_{model_team}"),
+        recorded_states=recorded_states,
+        recorded_aims=recorded_aims,
+        recorded_searches=recorded_searches,
+    )
 
 
 def evaluate_checkpoints_against_greedy_with_games(
@@ -652,22 +721,10 @@ def evaluate_head_to_head(
             model, normalizer = seq.load_model(checkpoint_path)
         scores_by_team = {}
         for model_team in (0, 1):
-            scores_by_team[model_team], _ = _rollout_policy_group(
-                start_states,
-                model,
-                normalizer,
-                model_turns=frozenset(
-                    turn for turn in range(start_turn + 1, max_stones)
-                    if model is not None and turn % 2 == 1 - model_team
-                ),
-                model_team=model_team,
-                grid_size=grid_size,
-                max_stones=max_stones,
-                record_throws=False,
-                opponent=opponent,
-                search_seed=_evaluation_search_seed(
-                    seed, f"head_to_head_team_{model_team}"
-                ),
+            scores_by_team[model_team], _ = _head_to_head_group(
+                start_states, model, normalizer, model_team=model_team,
+                start_turn=start_turn, max_stones=max_stones, grid_size=grid_size,
+                seed=seed, opponent=opponent, record_throws=False,
             )
         for group, scores in (
             ("model_team_0", scores_by_team[0]),
@@ -682,3 +739,148 @@ def evaluate_head_to_head(
                 _summarize_scores(run_name, opponent, group, scores, samples)
             )
     return summaries
+
+
+def save_head_to_head_replays(
+    *,
+    checkpoint_path: str | Path,
+    output_path: str | Path,
+    num_games: int = 50,
+    model_team: int = 0,
+    seed: int = 2026,
+    grid_size: tuple[int, int] = (10, 10),
+) -> np.ndarray:
+    """Record full games against safe greedy, sorted by model score."""
+    if num_games < 2:
+        raise ValueError("num_games must be at least 2")
+    if model_team not in (0, 1):
+        raise ValueError("model_team must be 0 or 1")
+    model, normalizer = seq.load_model(checkpoint_path)
+    max_stones = model.num_stones
+    start_states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=0, num_sims=num_games, rng=np.random.default_rng(seed)
+    )
+    recorded_states: list[state.SheetStates] = []
+    recorded_aims: list[np.ndarray] = []
+    recorded_searches: list[dict[str, Any]] = []
+    scores, throws = _head_to_head_group(
+        start_states, model, normalizer, model_team=model_team, start_turn=0,
+        max_stones=max_stones, grid_size=grid_size, seed=seed,
+        opponent="safe_greedy", record_throws=True, recorded_states=recorded_states,
+        recorded_aims=recorded_aims, recorded_searches=recorded_searches,
+    )
+    if (
+        throws is None or len(recorded_states) != max_stones
+        or len(recorded_aims) != max_stones or not recorded_searches
+    ):
+        raise RuntimeError("head-to-head replay history is incomplete")
+
+    order = np.argsort(scores, kind="stable")
+    arrays: dict[str, np.ndarray] = {
+        "first_team": start_states.first_team[order],
+        "game_index": order,
+        "final_score": scores[order],
+        "aimed_throws": np.stack(recorded_aims, axis=1)[order],
+        "throws": np.asarray([
+            [[t.angle_deg, t.speed, t.turn, t.y_val, t.team] for t in throws[i]]
+            for i in order
+        ]),
+    }
+    for field, extract in (
+        ("pre_x", lambda s: s.x),
+        ("pre_y", lambda s: s.y),
+        ("pre_velocity_v", lambda s: s.velocities.v),
+        ("pre_velocity_theta", lambda s: s.velocities.theta),
+        ("pre_rotation_directions", lambda s: s.rotation_directions),
+    ):
+        values = np.zeros(
+            (num_games, max_stones, max_stones),
+            dtype=extract(recorded_states[0]).dtype,
+        )
+        for turn, states in enumerate(recorded_states):
+            values[:, turn, :turn] = extract(states)[order]
+        arrays[field] = values
+    num_candidates = recorded_searches[0]["exact"].shape[1]
+    search_shape = (num_games, max_stones, num_candidates)
+    for field in ("angles", "speeds", "curl", "exact", "weighted"):
+        values = np.full(search_shape, np.nan)
+        for search in recorded_searches:
+            values[:, search["turn"], :] = search[field][order]
+        arrays["search_" + field] = values
+    chosen = np.full((num_games, max_stones), -1, dtype=int)
+    release_scores = np.full((num_games, max_stones), np.nan)
+    for search in recorded_searches:
+        chosen[:, search["turn"]] = search["chosen"][order]
+        release_scores[:, search["turn"]] = search["release_score"][order]
+    arrays["search_chosen"] = chosen
+    arrays["release_score"] = release_scores
+    metadata = {
+        "schema_version": 1,
+        "model_checkpoint": str(checkpoint_path),
+        "model_team": model_team,
+        "num_games": num_games,
+        "max_stones": max_stones,
+        "seed": seed,
+        "grid_size": list(grid_size),
+        "opponent": "safe_greedy",
+        "game_order": "ascending_model_score",
+        "search_score_perspective": "model team",
+        "angle_convention": "release angle; demo displays its negative",
+    }
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, metadata_json=np.asarray(json.dumps(metadata)), **arrays)
+    details_path = path.with_name(path.stem + "_throw_details.csv")
+    with details_path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow((
+            "replay_index", "game_index", "throw_number", "model_score",
+            "aim_angle_deg", "aim_speed_mps", "curl",
+            "release_angle_deg", "release_speed_mps",
+            "angle_offset_deg", "speed_offset_mps",
+            "chosen_exact", "chosen_weighted", "release_exact",
+            "best_exact", "best_exact_angle_deg", "best_exact_speed_mps", "best_exact_curl",
+            "best_weighted", "best_weighted_angle_deg", "best_weighted_speed_mps",
+            "best_weighted_curl",
+        ))
+        for game_index in range(num_games):
+            for turn in np.flatnonzero(chosen[game_index] >= 0):
+                selected = chosen[game_index, turn]
+                exact = arrays["search_exact"][game_index, turn]
+                weighted = arrays["search_weighted"][game_index, turn]
+                best_exact = int(np.argmax(exact))
+                best_weighted = int(np.nanargmax(weighted))
+                angles = arrays["search_angles"][game_index, turn]
+                speeds = arrays["search_speeds"][game_index, turn]
+                curl = arrays["search_curl"][game_index, turn]
+                aim = arrays["aimed_throws"][game_index, turn]
+                release = arrays["throws"][game_index, turn]
+                writer.writerow((
+                    game_index, int(order[game_index]), turn + 1, scores[order[game_index]],
+                    aim[0], aim[1], int(aim[2]), release[0], release[1],
+                    release[0] - aim[0], release[1] - aim[1],
+                    exact[selected], weighted[selected], release_scores[game_index, turn],
+                    exact[best_exact], angles[best_exact], speeds[best_exact], int(curl[best_exact]),
+                    weighted[best_weighted], angles[best_weighted],
+                    speeds[best_weighted], int(curl[best_weighted]),
+                ))
+    return scores[order]
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Record head-to-head replays against safe greedy.")
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--games", type=int, default=50)
+    parser.add_argument("--model-team", type=int, choices=(0, 1), default=0)
+    parser.add_argument("--seed", type=int, default=2026)
+    args = parser.parse_args()
+    scores = save_head_to_head_replays(
+        checkpoint_path=args.checkpoint, output_path=args.output,
+        num_games=args.games, model_team=args.model_team, seed=args.seed,
+    )
+    details_path = args.output.with_name(args.output.stem + "_throw_details.csv")
+    print(f"Saved {len(scores)} games to {args.output} and details to {details_path}")
+    print(f"Model scores: {scores.tolist()}")

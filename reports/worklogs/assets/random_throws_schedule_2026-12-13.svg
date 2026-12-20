@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="270" viewBox="0 0 760 270">
+  <rect width="760" height="270" fill="white"/>
+  <g font-family="sans-serif" fill="#202833">
+    <text x="380" y="26" text-anchor="middle" font-size="17">Random-throw training schedule</text>
+    <text x="380" y="48" text-anchor="middle" font-size="12">Source: 2026-12-13_random_throws_v1 notebook configuration</text>
+    <line x1="120" y1="205" x2="700" y2="205" stroke="#333"/>
+    <line x1="120" y1="75" x2="120" y2="205" stroke="#333"/>
+    <line x1="120" y1="90" x2="700" y2="90" stroke="#187a78" stroke-width="4"/>
+    <text x="108" y="95" text-anchor="end" font-size="13">100</text>
+    <text x="108" y="210" text-anchor="end" font-size="13">0</text>
+    <text x="120" y="225" text-anchor="middle" font-size="13">1</text>
+    <text x="700" y="225" text-anchor="middle" font-size="13">40</text>
+    <text x="410" y="252" text-anchor="middle" font-size="14">Checkpoint (index)</text>
+    <text x="30" y="145" transform="rotate(-90 30 145)" text-anchor="middle" font-size="14">Random non-final throws (%)</text>
+  </g>
+</svg>

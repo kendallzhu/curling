@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 
 import self_play_training as sp
+import self_play_notebook
 import sequential_training as seq
 
 CONFIG = sp.SelfPlayConfig(
@@ -58,6 +59,120 @@ def test_generate_training_batch_should_return_expected_rows_and_scores():
     )
     assert data.final_scores.shape == (config.num_states * BOARDS_PER_GAME,)
     assert np.all(np.abs(data.final_scores) <= config.num_stones_per_side)
+
+
+def test_random_self_play_uses_model_independent_throws_and_greedy_final(monkeypatch):
+    config = replace(
+        CONFIG, start_turn=6, num_states=4, model_vs_greedy_game_fraction=0,
+        epsilon=1.0,
+    )
+    random_teams = []
+    scored_policies = []
+    original_random = sp.RandomThrows.get_throws
+    original_scores = sp._policy_outcome_scores
+
+    def random_spy(self, team):
+        throws = original_random(self, team)
+        random_teams.append((team, len(throws.angle_deg)))
+        return throws
+
+    def score_spy(*, policy, **kwargs):
+        scored_policies.append(policy)
+        return original_scores(policy=policy, **kwargs)
+
+    monkeypatch.setattr(sp.RandomThrows, "get_throws", random_spy)
+    monkeypatch.setattr(sp, "_policy_outcome_scores", score_spy)
+    data = sp.generate_training_batch(
+        None, None, config=config, rng=np.random.default_rng(42)
+    )
+
+    assert random_teams == [(0, 4), (1, 4), (0, 4)]
+    assert scored_policies == ["greedy", "greedy"]
+    np.testing.assert_array_equal(data.num_thrown, [7] * 4 + [8] * 4 + [9] * 4)
+
+
+def test_random_model_vs_safe_greedy_still_uses_safe_opponent(monkeypatch):
+    config = replace(
+        CONFIG, start_turn=6, model_vs_greedy_game_fraction=1,
+        epsilon=1.0,
+    )
+    scored_policies = []
+    original_scores = sp._policy_outcome_scores
+
+    def score_spy(*, policy, **kwargs):
+        scored_policies.append(policy)
+        return original_scores(policy=policy, **kwargs)
+
+    monkeypatch.setattr(sp, "_policy_outcome_scores", score_spy)
+    data = sp.generate_training_batch(
+        None, None, config=config, rng=np.random.default_rng(42)
+    )
+
+    assert "model" not in scored_policies
+    assert "safe_greedy" in scored_policies
+    assert scored_policies.count("greedy") == 4
+    np.testing.assert_array_equal(data.num_thrown, [7, 9, 8])
+
+
+def test_epsilon_mixes_independent_random_and_model_throws(monkeypatch):
+    config = replace(
+        CONFIG, num_states=20, model_vs_greedy_game_fraction=0, epsilon=0.5,
+    )
+    model, normalizer = _untrained_model()
+    masks = []
+    model_state_counts = []
+    original_mask = sp._random_mask
+    original_scores = sp._policy_outcome_scores
+
+    def mask_spy(num_games, epsilon, rng):
+        mask = original_mask(num_games, epsilon, rng)
+        if epsilon:
+            masks.append(mask.copy())
+        return mask
+
+    def score_spy(*, policy, candidate_states, **kwargs):
+        if policy == "model":
+            model_state_counts.append(candidate_states.x.shape[0])
+        return original_scores(policy=policy, candidate_states=candidate_states, **kwargs)
+
+    monkeypatch.setattr(sp, "_random_mask", mask_spy)
+    monkeypatch.setattr(sp, "_policy_outcome_scores", score_spy)
+    data = sp.generate_training_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(42)
+    )
+
+    assert len(masks) == 1
+    assert 0 < masks[0].sum() < config.num_states
+    assert model_state_counts == [8 * int((~masks[0]).sum())] * 2
+    assert data.final_scores.size == config.num_states
+    with pytest.raises(ValueError, match="epsilon"):
+        replace(config, epsilon=1.1)
+
+
+def test_random_self_play_run_and_resume(tmp_path):
+    config = replace(
+        CONFIG, start_turn=6, num_iterations=1, training_iterations=1,
+        model_vs_greedy_game_fraction=0, epsilon=1.0,
+    )
+    model, normalizer = _untrained_model()
+    initial = tmp_path / "initial.npz"
+    seq.write_model(initial, model, normalizer)
+    data_dir = tmp_path / "data"
+    weights_dir = tmp_path / "weights"
+    result = sp.run_self_play(
+        config=config, artifact_dir=data_dir, initial_model_path=initial,
+        initial_dataset_path=None, weights_dir=weights_dir,
+    )
+    assert result[1]["new_rows"] == 6
+    metadata = json.loads((weights_dir / "run_config.json").read_text())
+    assert metadata["config"]["epsilon"] == 1.0
+    assert seq.load_sequential_dataset(data_dir / "X_1.npz").row_selection == "model_afterstates_v1"
+    resumed = sp.run_self_play(
+        config=replace(config, num_iterations=2), artifact_dir=data_dir,
+        initial_model_path=initial, initial_dataset_path=None, weights_dir=weights_dir,
+        resume_from=1,
+    )
+    assert resumed[2]["new_rows"] == 6
 
 
 def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
@@ -213,6 +328,188 @@ def test_run_self_play_without_initial_dataset_should_train_on_new_rows_only(tmp
         resume_from=2,
     )
     assert resumed[3]["training_rows"] >= ROWS_PER_ITERATION
+
+
+def test_zero_halflife_disables_replay_mixing():
+    config = replace(CONFIG, halflife=0)
+    model, normalizer = _untrained_model()
+    new_data = sp.generate_training_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(2)
+    )
+    previous = sp.generate_training_batch(
+        model, normalizer, config=config, rng=np.random.default_rng(3)
+    )
+
+    assert config.retention_probability() == 0
+    assert sp.retain_and_combine(
+        previous, new_data, halflife=0, rng=np.random.default_rng(4)
+    ) is new_data
+    with pytest.raises(ValueError, match="non-negative"):
+        replace(config, halflife=-1)
+
+
+def test_replay_retains_late_afterstates_and_samples_earlier_rows():
+    states = sp._pad_states(
+        seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=9, num_sims=4, rng=np.random.default_rng(1)
+        ),
+        CONFIG.max_stones,
+    )
+    previous = seq.SequentialDataset(
+        states, np.array([-2, -1, 1, 2]), 10, 5,
+        np.array([6, 7, 8, 9]), "model_afterstates_v1",
+    )
+    new = seq.SequentialDataset(
+        seq.state.take_sheet_states(states, np.array([0])),
+        np.array([0]), 10, 5, np.array([7]), "model_afterstates_v1",
+    )
+
+    combined = sp.retain_and_combine(
+        previous, new, halflife=0, rng=np.random.default_rng(2),
+        retain_late_afterstates=True,
+    )
+    np.testing.assert_array_equal(combined.thrown_counts(), [7, 8, 9])
+    np.testing.assert_array_equal(combined.final_scores, [0, 1, 2])
+
+    seed = 4
+    expected_early = np.random.default_rng(seed).random(4)[:2] < 0.5
+    combined = sp.retain_and_combine(
+        previous, new, halflife=1, rng=np.random.default_rng(seed),
+        retain_late_afterstates=True,
+    )
+    np.testing.assert_array_equal(
+        combined.final_scores,
+        np.concatenate([[0], previous.final_scores[:2][expected_early], [1, 2]]),
+    )
+
+
+def test_late_retention_requires_safe_greedy_opponent():
+    with pytest.raises(ValueError, match="all games against safe greedy"):
+        replace(CONFIG, retain_late_afterstates=True)
+
+
+def test_late_retention_rejects_unverified_previous_data(tmp_path):
+    config = replace(
+        CONFIG, model_vs_greedy_game_fraction=1, retain_late_afterstates=True,
+    )
+    with pytest.raises(ValueError, match="without an initial dataset"):
+        sp.run_self_play(
+            config=config, artifact_dir=tmp_path, initial_model_path=tmp_path / "m.npz",
+            initial_dataset_path=tmp_path / "data.npz",
+        )
+    with pytest.raises(ValueError, match="run started with late retention"):
+        sp.run_self_play(
+            config=config, artifact_dir=tmp_path, initial_model_path=tmp_path / "m.npz",
+            initial_dataset_path=None, resume_from=1,
+        )
+
+
+def test_late_retention_survives_resume_and_reports_counts(tmp_path, capsys):
+    config = replace(
+        CONFIG, start_turn=6, num_iterations=2, training_iterations=1,
+        model_vs_greedy_game_fraction=1.0, halflife=0,
+        retain_late_afterstates=True,
+    )
+    model, normalizer = _untrained_model()
+    initial = tmp_path / "initial.npz"
+    seq.write_model(initial, model, normalizer)
+    artifact_dir = tmp_path / "data"
+
+    result = sp.run_self_play(
+        config=config, artifact_dir=artifact_dir, initial_model_path=initial,
+        initial_dataset_path=None,
+    )
+
+    assert result[1]["training_rows"] == 3
+    assert result[2]["training_rows"] == 5
+    assert "rows 5 (3 new, 2 replay; 4 late total) | updates 1" in capsys.readouterr().out
+    saved = seq.load_sequential_dataset(artifact_dir / "X_2.npz")
+    assert np.count_nonzero(saved.thrown_counts() >= 8) == 4
+
+    result = sp.run_self_play(
+        config=replace(config, num_iterations=3), artifact_dir=artifact_dir,
+        initial_model_path=initial, initial_dataset_path=None, resume_from=2,
+    )
+    assert result[3]["training_rows"] == 7
+    saved = seq.load_sequential_dataset(artifact_dir / "X_3.npz")
+    assert np.count_nonzero(saved.thrown_counts() >= 8) == 6
+
+
+def test_train_from_weights_can_freeze_checkpoint_normalizer():
+    config = replace(CONFIG, training_iterations=1, freeze_normalizer=True)
+    model, normalizer = _untrained_model()
+    original_means = normalizer.feature_means.copy()
+    original_stdevs = normalizer.feature_stdevs.copy()
+    states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=1, num_sims=ROWS_PER_ITERATION, rng=np.random.default_rng(9)
+    )
+    data = seq.SequentialDataset(
+        states,
+        np.zeros(ROWS_PER_ITERATION, dtype=int),
+        CONFIG.max_stones,
+        CONFIG.num_stones_per_side,
+        row_selection="model_afterstates_v1",
+    )
+
+    _, saved_normalizer, _ = sp.train_from_weights(
+        model, normalizer, data, config=config, seed=0
+    )
+
+    assert saved_normalizer is normalizer
+    np.testing.assert_array_equal(saved_normalizer.feature_means, original_means)
+    np.testing.assert_array_equal(saved_normalizer.feature_stdevs, original_stdevs)
+
+
+def test_train_from_weights_supports_constant_learning_rate(monkeypatch):
+    config = replace(
+        CONFIG,
+        training_iterations=2,
+        learning_rate=0.05,
+        learning_rate_schedule="constant",
+    )
+    model, normalizer = _untrained_model()
+    states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=1, num_sims=ROWS_PER_ITERATION, rng=np.random.default_rng(9)
+    )
+    data = seq.SequentialDataset(
+        states,
+        np.zeros(ROWS_PER_ITERATION, dtype=int),
+        CONFIG.max_stones,
+        CONFIG.num_stones_per_side,
+        row_selection="model_afterstates_v1",
+    )
+    rates = []
+    original_train_batched = model.train_batched
+
+    def record_rate(batch, loss, learning_rate, regularization):
+        rates.append(learning_rate)
+        return original_train_batched(batch, loss, learning_rate, regularization)
+
+    monkeypatch.setattr(model, "train_batched", record_rate)
+    sp.train_from_weights(model, normalizer, data, config=config, seed=0)
+
+    assert rates
+    assert all(rate == config.learning_rate for rate in rates)
+
+
+def test_checkpoint_progress_evaluates_saved_model_against_safe_greedy(tmp_path, capsys):
+    config = replace(CONFIG, num_iterations=1, training_iterations=1)
+    model, normalizer = _untrained_model()
+    model_path = tmp_path / "initial.npz"
+    seq.write_model(model_path, model, normalizer)
+
+    sp.run_self_play(
+        config=config, artifact_dir=tmp_path / "data",
+        initial_model_path=model_path, initial_dataset_path=None,
+        checkpoint_evaluator=lambda path: self_play_notebook.evaluate_checkpoint_against_safe_greedy(
+            path, config=config, games_per_seat=2,
+        ),
+    )
+
+    output = capsys.readouterr().out
+    assert "Checkpoint 1/1 saved" in output
+    assert "s-greedy " in output
+    assert "points/game (4 games)" in output
 
 
 def test_model_vs_safe_greedy_training_and_resume(tmp_path):

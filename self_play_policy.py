@@ -10,7 +10,10 @@ import dataset
 import scoring
 import sequential_training as seq
 import state
-from bot import ThrowPerturbations, ThrowsGridSearcher, select_robust_throws
+from bot import (
+    RobustThrowSelectionBatch, ThrowPerturbations, ThrowsGridSearcher,
+    select_robust_throws,
+)
 
 DEFAULT_ROBUST_TOP_FRACTION = 0.05
 DEFAULT_EXPLORATION_TEMPERATURE = 0.03
@@ -34,6 +37,9 @@ def _choose_throw(
     robust_top_fraction: float | None,
     rng: np.random.Generator | None = None,
     temperature: float | None = None,
+    on_selection: Callable[
+        [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
+    ] | None = None,
 ) -> state.Throws:
     candidates, tiled_states = searcher.get_throws_for_num_sims(
         team=team, sheet_states=sheet_states
@@ -70,6 +76,7 @@ def _choose_throw(
         top_fraction=robust_top_fraction,
         rng=rng,
         temperature=temperature,
+        on_selection=on_selection,
     )
 
 
@@ -83,6 +90,9 @@ def model_throw_policy(
     robust_top_fraction: float | None,
     rng: np.random.Generator | None = None,
     temperature: float | None = None,
+    on_selection: Callable[
+        [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
+    ] | None = None,
 ) -> ThrowPolicy:
     """Robust grid search that ranks candidates by the value network."""
 
@@ -96,7 +106,7 @@ def model_throw_policy(
 
         return _choose_throw(
             states, team, searcher, utility, utility,
-            perturbations, robust_top_fraction, rng, temperature,
+            perturbations, robust_top_fraction, rng, temperature, on_selection,
         )
 
     return policy

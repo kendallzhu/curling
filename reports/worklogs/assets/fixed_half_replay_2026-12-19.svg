@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500" role="img" aria-labelledby="title desc">
+  <title id="title">Halflife-one replay training mixture</title>
+  <desc id="desc">All 4500 fresh rows are kept and approximately 4500 replay rows accumulate at steady state.</desc>
+  <rect width="900" height="500" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="450" y="35" text-anchor="middle" font-size="24" font-weight="bold">Fixed training mixture</text>
+    <text x="450" y="60" text-anchor="middle" font-size="14">All fresh rows plus geometric replay</text>
+  </g>
+  <g stroke="#9aa6b2" stroke-width="2">
+    <line x1="130" y1="390" x2="820" y2="390"/>
+    <line x1="130" y1="90" x2="130" y2="390"/>
+  </g>
+  <g font-family="sans-serif" font-size="14" fill="#52606d">
+    <text x="120" y="394" text-anchor="end">0</text>
+    <text x="120" y="94" text-anchor="end">9000</text>
+    <text x="330" y="425" text-anchor="middle">Current-run baseline</text>
+    <text x="650" y="425" text-anchor="middle">Next run</text>
+    <text transform="translate(40 240) rotate(-90)" text-anchor="middle">Training rows (count)</text>
+  </g>
+  <rect x="230" y="240" width="200" height="150" fill="#187a78"/>
+  <rect x="550" y="240" width="200" height="150" fill="#187a78"/>
+  <rect x="550" y="90" width="200" height="150" fill="#c05640"/>
+  <g font-family="sans-serif" font-size="18" font-weight="bold" text-anchor="middle">
+    <text x="330" y="320" fill="white">4500 current</text>
+    <text x="650" y="320" fill="white">4500 current</text>
+    <text x="650" y="170" fill="white">4500 replay</text>
+  </g>
+  <text x="475" y="465" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#667085">Steady-state illustration; checkpoint 1 remains all current rows because no replay exists yet.</text>
+</svg>

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import self_play_training as self_play
+import self_play_evaluation
 import sequential_training as seq
 from bot import ThrowPerturbations
 
@@ -25,6 +26,30 @@ class NotebookSetup:
     self_play_weights_dir: Path
     config: self_play.SelfPlayConfig
     run_parameters: dict
+
+
+def evaluate_checkpoint_against_safe_greedy(
+    checkpoint_path: Path,
+    *,
+    config: self_play.SelfPlayConfig,
+    games_per_seat: int = 100,
+    seed: int = 2026,
+) -> str:
+    """Return a balanced head-to-head score for the saved checkpoint."""
+    summaries = self_play_evaluation.evaluate_head_to_head(
+        checkpoint_paths={"checkpoint": checkpoint_path},
+        num_games=games_per_seat,
+        start_turn=0,
+        seed=seed,
+        grid_size=config.grid_size,
+        max_stones=config.max_stones,
+        opponent="safe_greedy",
+    )
+    combined = next(row for row in summaries if row["group"] == "both")
+    return (
+        f"s-greedy {combined['average_score']:+.3f} points/game "
+        f"({combined['num_games']} games)"
+    )
 
 
 _NOTEBOOK_SETTING_NAMES = (
@@ -56,9 +81,13 @@ _NOTEBOOK_SETTING_NAMES = (
     "batch_size",
     "training_iterations",
     "learning_rate",
+    "learning_rate_schedule",
     "model_vs_greedy_game_fraction",
     "model_vs_plain_greedy_game_fraction",
     "exploration_temperature",
+    "epsilon",
+    "retain_late_afterstates",
+    "freeze_normalizer",
     "resume_from",
     "self_play_run_name",
     "self_play_artifact_dir",
@@ -113,9 +142,13 @@ def _make_notebook_setup(
     batch_size: int,
     training_iterations: int,
     learning_rate: float,
+    learning_rate_schedule: str,
     model_vs_greedy_game_fraction: float,
     model_vs_plain_greedy_game_fraction: float,
     exploration_temperature: float | None,
+    epsilon: float,
+    retain_late_afterstates: bool,
+    freeze_normalizer: bool,
     resume_from: int | None,
     self_play_run_name: str,
     self_play_artifact_dir: str | Path | None,
@@ -175,10 +208,14 @@ def _make_notebook_setup(
         batch_size=batch_size,
         training_iterations=training_iterations,
         learning_rate=learning_rate,
+        learning_rate_schedule=learning_rate_schedule,
         robust_top_fraction=robust_top_fraction,
         model_vs_greedy_game_fraction=model_vs_greedy_game_fraction,
         model_vs_plain_greedy_game_fraction=model_vs_plain_greedy_game_fraction,
         exploration_temperature=exploration_temperature,
+        epsilon=epsilon,
+        retain_late_afterstates=retain_late_afterstates,
+        freeze_normalizer=freeze_normalizer,
         perturbations=perturbations,
     )
 

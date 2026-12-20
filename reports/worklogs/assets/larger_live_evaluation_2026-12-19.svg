@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500" role="img" aria-labelledby="title desc">
+  <title id="title">Live evaluation sample size</title>
+  <desc id="desc">Training stays at 200 games while balanced live evaluation increases from 50 to 100 games per seat.</desc>
+  <rect width="900" height="500" fill="white"/>
+  <g font-family="sans-serif" fill="#17324d">
+    <text x="450" y="35" text-anchor="middle" font-size="24" font-weight="bold">Games per checkpoint</text>
+    <text x="450" y="60" text-anchor="middle" font-size="14">Only the live-evaluation sample is increased</text>
+  </g>
+  <g stroke="#9aa6b2" stroke-width="2">
+    <line x1="130" y1="390" x2="820" y2="390"/>
+    <line x1="130" y1="90" x2="130" y2="390"/>
+  </g>
+  <g stroke="#d9e0e8" stroke-width="1">
+    <line x1="130" y1="315" x2="820" y2="315"/>
+    <line x1="130" y1="240" x2="820" y2="240"/>
+    <line x1="130" y1="165" x2="820" y2="165"/>
+  </g>
+  <g font-family="sans-serif" font-size="14" fill="#52606d">
+    <text x="120" y="394" text-anchor="end">0</text>
+    <text x="120" y="319" text-anchor="end">75</text>
+    <text x="120" y="244" text-anchor="end">150</text>
+    <text x="120" y="169" text-anchor="end">225</text>
+    <text x="120" y="94" text-anchor="end">300</text>
+    <text x="250" y="425" text-anchor="middle">Training games</text>
+    <text x="475" y="425" text-anchor="middle">Old evaluation</text>
+    <text x="700" y="425" text-anchor="middle">New evaluation</text>
+    <text transform="translate(45 240) rotate(-90)" text-anchor="middle">Games (count)</text>
+  </g>
+  <rect x="170" y="190" width="160" height="200" fill="#667085"/>
+  <rect x="395" y="290" width="160" height="100" fill="#c05640"/>
+  <rect x="620" y="190" width="160" height="200" fill="#187a78"/>
+  <g font-family="sans-serif" font-size="19" font-weight="bold" text-anchor="middle">
+    <text x="250" y="160" fill="#202833">200</text>
+    <text x="475" y="265" fill="#202833">100</text>
+    <text x="700" y="265" fill="white">200</text>
+  </g>
+  <text x="475" y="465" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#667085">Evaluation reports 100 games from each model seat; training count is unchanged.</text>
+</svg>

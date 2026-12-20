@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300">
+  <rect width="760" height="300" fill="white"/>
+  <g font-family="sans-serif" fill="#202833">
+    <text x="380" y="25" text-anchor="middle" font-size="17">Fresh-only training data per checkpoint</text>
+    <text x="380" y="47" text-anchor="middle" font-size="12">200 balanced games; configured batch size 100</text>
+    <g fill="#187a78">
+      <rect x="120" y="100" width="55" height="95"/>
+      <rect x="183" y="100" width="55" height="95"/>
+      <rect x="246" y="100" width="55" height="95"/>
+      <rect x="309" y="100" width="55" height="95"/>
+      <rect x="372" y="100" width="55" height="95"/>
+      <rect x="435" y="100" width="55" height="95"/>
+      <rect x="498" y="100" width="55" height="95"/>
+      <rect x="561" y="100" width="55" height="95"/>
+      <rect x="624" y="100" width="55" height="95"/>
+    </g>
+    <g text-anchor="middle" font-size="12" fill="white">
+      <text x="147.5" y="153">100</text>
+      <text x="210.5" y="153">100</text>
+      <text x="273.5" y="153">100</text>
+      <text x="336.5" y="153">100</text>
+      <text x="399.5" y="153">100</text>
+      <text x="462.5" y="153">100</text>
+      <text x="525.5" y="153">100</text>
+      <text x="588.5" y="153">100</text>
+      <text x="651.5" y="153">100</text>
+    </g>
+    <text x="380" y="225" text-anchor="middle" font-size="14">Nine minibatches = 900 labeled rows per epoch</text>
+    <text x="380" y="252" text-anchor="middle" font-size="13">Ten epochs = 90 parameter updates per checkpoint</text>
+  </g>
+</svg>

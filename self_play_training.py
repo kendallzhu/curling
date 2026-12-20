@@ -25,7 +25,7 @@ import physics
 import scoring
 import state
 from bot import (
-    DEFAULT_THROW_PERTURBATIONS, ThrowPerturbations, ThrowsGridSearcher,
+    DEFAULT_THROW_PERTURBATIONS, RandomThrows, ThrowPerturbations, ThrowsGridSearcher,
     finish_robust_throw_selection, perturb_throws,
     prepare_robust_throw_selection,
 )
@@ -52,16 +52,26 @@ class SelfPlayConfig:
     batch_size: int = 100
     training_iterations: int = 30
     learning_rate: float = 0.5
+    learning_rate_schedule: str = "cosine"
     robust_top_fraction: float = DEFAULT_ROBUST_TOP_FRACTION
     # Model throws sample from softmax(value / T) over the robust pool; None keeps top-2-within-0.1.
     exploration_temperature: float | None = DEFAULT_EXPLORATION_TEMPERATURE
+    epsilon: float = 0.0
     model_vs_greedy_game_fraction: float = 0.1  # games against safe greedy
     model_vs_plain_greedy_game_fraction: float = 0.0
+    retain_late_afterstates: bool = False
+    freeze_normalizer: bool = False
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS
 
     def __post_init__(self) -> None:
         if self.num_states <= 0:
             raise ValueError("num_states must be positive")
+        if self.halflife < 0:
+            raise ValueError("halflife must be non-negative")
+        if self.learning_rate_schedule not in {"constant", "cosine"}:
+            raise ValueError("learning_rate_schedule must be 'constant' or 'cosine'")
+        if not 0.0 <= self.epsilon <= 1.0:
+            raise ValueError("epsilon must be between 0 and 1")
         if not 0.0 <= self.model_vs_greedy_game_fraction <= 1.0:
             raise ValueError("model_vs_greedy_game_fraction must be between 0 and 1")
         if not 0.0 <= self.model_vs_plain_greedy_game_fraction <= 1.0:
@@ -70,10 +80,17 @@ class SelfPlayConfig:
             )
         if self.model_vs_greedy_game_fraction + self.model_vs_plain_greedy_game_fraction > 1.0:
             raise ValueError("greedy game fractions must sum to at most 1")
+        if self.retain_late_afterstates and (
+            self.model_vs_greedy_game_fraction != 1.0
+            or self.model_vs_plain_greedy_game_fraction != 0.0
+        ):
+            raise ValueError(
+                "retain_late_afterstates requires all games against safe greedy"
+            )
 
     def retention_probability(self) -> float:
-        if self.halflife <= 0:
-            raise ValueError("halflife must be positive")
+        if self.halflife == 0:
+            return 0.0
         return 2.0 ** (-1.0 / self.halflife)
 
 
@@ -119,6 +136,21 @@ class SelfPlayIteration(TypedDict):
     epoch_metrics: list[EpochMetrics]
 
 
+def _random_mask(num_games: int, epsilon: float, rng: np.random.Generator) -> np.ndarray:
+    if epsilon == 0:
+        return np.zeros(num_games, dtype=bool)
+    if epsilon == 1:
+        return np.ones(num_games, dtype=bool)
+    return rng.random(num_games) < epsilon
+
+
+def _assign_throws(target: state.Throws, indices: np.ndarray, throws: state.Throws) -> None:
+    target.angle_deg[indices] = throws.angle_deg
+    target.speed[indices] = throws.speed
+    target.turn[indices] = throws.turn
+    target.team[indices] = throws.team
+
+
 def model_throw_policy(
     model,
     normalizer: dataset.Normalizer,
@@ -126,14 +158,37 @@ def model_throw_policy(
     config: SelfPlayConfig,
     rng: np.random.Generator | None = None,
 ) -> ThrowPolicy:
-    return _model_throw_policy(
+    random_rng = rng if rng is not None else np.random.default_rng()
+    model_policy = _model_throw_policy(
         model, normalizer, searcher,
         max_stones=config.max_stones,
         perturbations=config.perturbations,
         robust_top_fraction=config.robust_top_fraction,
-        rng=rng,
+        rng=random_rng if config.epsilon else rng,
         temperature=config.exploration_temperature,
     )
+    if config.epsilon == 0:
+        return model_policy
+
+    def policy(states: state.SheetStates, team: int) -> state.Throws:
+        mask = _random_mask(states.x.shape[0], config.epsilon, random_rng)
+        random_indices = np.flatnonzero(mask)
+        model_indices = np.flatnonzero(~mask)
+        result = state.Throws(
+            np.empty(mask.size), np.empty(mask.size),
+            np.empty(mask.size, dtype=int), np.empty(mask.size, dtype=int),
+        )
+        if random_indices.size:
+            _assign_throws(result, random_indices, RandomThrows(
+                random_rng, random_indices.size
+            ).get_throws(team))
+        if model_indices.size:
+            _assign_throws(result, model_indices, model_policy(
+                state.take_sheet_states(states, model_indices), team
+            ))
+        return result
+
+    return policy
 
 
 def greedy_throw_policy(
@@ -491,8 +546,9 @@ def _generate_batched_training_rollouts(
     groups = _make_training_rollout_groups(config=config, rng=rng)
     for throw_index in range(config.max_stones - config.start_turn):
         final_throw = throw_index == config.max_stones - config.start_turn - 1
-        active: list[tuple[_BatchedRolloutGroup, int, str, state.Throws, state.SheetStates]] = []
-        for group in groups:
+        active: list[tuple[int, np.ndarray, state.SheetStates, int, str, state.Throws, state.SheetStates]] = []
+        selections: list[state.Throws] = []
+        for group_index, group in enumerate(groups):
             group.visited.append(group.current)
             team = int(group.current.next_team_to_play()[0])
             policy = (
@@ -500,20 +556,35 @@ def _generate_batched_training_rollouts(
                 if final_throw
                 else (group.team0_policy if team == 0 else group.team1_policy)
             )
+            num_games = group.current.x.shape[0]
+            mask = _random_mask(num_games, config.epsilon if policy == "model" else 0, rng)
+            random_indices = np.flatnonzero(mask)
+            search_indices = np.flatnonzero(~mask)
+            selected = state.Throws(
+                np.empty(num_games), np.empty(num_games),
+                np.empty(num_games, dtype=int), np.empty(num_games, dtype=int),
+            )
+            selections.append(selected)
+            if random_indices.size:
+                _assign_throws(selected, random_indices, RandomThrows(
+                    rng, random_indices.size
+                ).get_throws(team))
+            if not search_indices.size:
+                continue
+            search_states = state.take_sheet_states(group.current, search_indices)
             searcher = group.final_searcher if final_throw else group.searcher
             candidate_throws, candidate_states = searcher.get_throws_for_num_sims(
-                team=team, sheet_states=group.current
+                team=team, sheet_states=search_states
             )
-            active.append((group, team, policy, candidate_throws, candidate_states))
+            active.append((group_index, search_indices, search_states, team, policy, candidate_throws, candidate_states))
 
         exact = _run_physics_requests([
             (candidate_states, candidate_throws)
-            for _, _, _, candidate_throws, candidate_states in active
+            for _, _, _, _, _, candidate_throws, candidate_states in active
         ])
-        selections: list[state.Throws] = [None] * len(active)  # type: ignore[list-item]
         prepared_batches = []
         prepared_owners = []
-        for index, (group, team, policy, candidates, _) in enumerate(active):
+        for index, (group_index, search_indices, search_states, team, policy, candidates, _) in enumerate(active):
             exact_scores = _policy_outcome_scores(
                 policy=policy,
                 team=team,
@@ -525,19 +596,20 @@ def _generate_batched_training_rollouts(
             if config.robust_top_fraction is None:
                 if policy == "model" and config.exploration_temperature is not None:
                     raise ValueError("temperature requires robust_top_fraction")
-                num_states = group.current.x.shape[0]
+                num_states = search_states.x.shape[0]
                 num_candidates = candidates.angle_deg.size // num_states
                 winners = exact_scores.reshape(num_candidates, num_states).argmax(axis=0)
                 chosen = winners * num_states + np.arange(num_states)
-                selections[index] = state.Throws(
+                selected = state.Throws(
                     angle_deg=candidates.angle_deg[chosen],
                     speed=candidates.speed[chosen],
                     turn=candidates.turn[chosen],
                     team=candidates.team[chosen],
                 )
+                _assign_throws(selections[group_index], search_indices, selected)
             else:
                 prepared = prepare_robust_throw_selection(
-                    sheet_states=group.current,
+                    sheet_states=search_states,
                     candidate_throws=candidates,
                     exact_scores=exact_scores,
                     perturbations=config.perturbations,
@@ -554,7 +626,7 @@ def _generate_batched_training_rollouts(
             for prepared, owner, noisy_states in zip(
                 prepared_batches, prepared_owners, noisy_results
             ):
-                _, team, policy, _, _ = active[owner]
+                group_index, search_indices, _, team, policy, _, _ = active[owner]
                 noisy_scores = _policy_outcome_scores(
                     policy=policy,
                     team=team,
@@ -563,7 +635,7 @@ def _generate_batched_training_rollouts(
                     normalizer=normalizer,
                     config=config,
                 )
-                selections[owner] = finish_robust_throw_selection(
+                selected = finish_robust_throw_selection(
                     prepared,
                     noisy_scores,
                     randomly_pick_between_top_n=2,
@@ -573,9 +645,10 @@ def _generate_batched_training_rollouts(
                         config.exploration_temperature if policy == "model" else None
                     ),
                 )[0]
+                _assign_throws(selections[group_index], search_indices, selected)
 
         rollout_requests = []
-        for (group, _, _, _, _), selected in zip(active, selections):
+        for group, selected in zip(groups, selections):
             sampled = perturb_throws(selected, config.perturbations, rng)
             rollout_requests.append((group.current, sampled))
         next_states = _run_physics_requests(rollout_requests)
@@ -626,10 +699,20 @@ def retain_and_combine(
     *,
     halflife: float,
     rng: np.random.Generator,
+    retain_late_afterstates: bool = False,
 ) -> seq.SequentialDataset:
-    """Return D_i plus independently retained rows from X_(i-1)."""
-    probability = 2.0 ** (-1.0 / halflife)
+    """Keep late afterstates indefinitely and sample other previous rows."""
+    if halflife < 0:
+        raise ValueError("halflife must be non-negative")
+    if halflife == 0 and not retain_late_afterstates:
+        return new_data
+    probability = 0.0 if halflife == 0 else 2.0 ** (-1.0 / halflife)
     keep = rng.random(previous.final_scores.size) < probability
+    if retain_late_afterstates:
+        thrown = previous.thrown_counts()
+        keep |= (thrown == new_data.max_stones - 2) | (
+            thrown == new_data.max_stones - 1
+        )
     retained = state.take_sheet_states(previous.sheet_states, np.flatnonzero(keep))
     combined_states = state.concat([new_data.sheet_states, retained])
     combined_scores = np.concatenate([new_data.final_scores, previous.final_scores[keep]])
@@ -642,22 +725,27 @@ def retain_and_combine(
 
 def train_from_weights(
     model,
+    normalizer: dataset.Normalizer,
     data: seq.SequentialDataset,
     *,
     config: SelfPlayConfig,
     seed: int,
 ) -> tuple[object, dataset.Normalizer, list[EpochMetrics]]:
-    """Train in-place from the supplied checkpoint using the old schedule."""
+    """Train in-place, optionally retaining the supplied checkpoint normalizer."""
     if config.training_iterations < 1:
         raise ValueError("training_iterations must be positive")
-    training_data = data.training_data()
+    training_data = data.training_data(
+        normalizer if config.freeze_normalizer else None
+    )
     loss = nn.SoftmaxCrossEntropyLoss()
     targets = np.asarray(data.final_scores, dtype=float)
     epoch_metrics: list[EpochMetrics] = []
     for iteration in range(config.training_iterations):
-        learning_rate = config.learning_rate * (
-            0.5 * (1.0 + np.cos(np.pi * iteration / config.training_iterations))
-        )
+        learning_rate = config.learning_rate
+        if config.learning_rate_schedule == "cosine":
+            learning_rate *= 0.5 * (
+                1.0 + np.cos(np.pi * iteration / config.training_iterations)
+            )
         for batch in training_data.shuffle_batches(config.batch_size, seed=seed + iteration):
             model.train_batched(batch, loss, learning_rate, 0)
         cross_entropy = float(model.get_average_loss_batched(
@@ -692,14 +780,35 @@ def run_self_play(
     resume_from: int | None = None,
     weights_dir: str | Path | None = None,
     notebook_parameters: dict | None = None,
+    checkpoint_evaluator: Callable[[Path], str] | None = None,
 ) -> dict[int, SelfPlayIteration]:
     """Run self-play, retaining datasets in artifact_dir and weights in weights_dir.
 
     A None initial_dataset_path trains the first iteration on new rows only.
     Progress and estimated remaining time are printed after each checkpoint.
+    An optional evaluator receives the saved checkpoint and returns progress text.
     """
     artifact_dir = Path(artifact_dir)
     weights_dir = Path(weights_dir) if weights_dir is not None else None
+    retention_marker = artifact_dir / "late_retention.json"
+    if config.retain_late_afterstates:
+        if resume_from is None and initial_dataset_path is not None:
+            raise ValueError(
+                "late retention requires a new run without an initial dataset"
+            )
+        if resume_from is not None:
+            if not retention_marker.is_file():
+                raise ValueError(
+                    "late retention can only resume a run started with late retention"
+                )
+            marker = json.loads(retention_marker.read_text())
+            if (
+                marker.get("max_stones") != config.max_stones
+                or marker.get("safe_greedy_only") is not True
+                or not isinstance(marker.get("completed_through"), int)
+                or marker["completed_through"] < resume_from
+            ):
+                raise ValueError("late retention history is incompatible with this run")
     if resume_from is None:
         model, normalizer = seq.load_model(initial_model_path)
         previous = (
@@ -743,6 +852,15 @@ def run_self_play(
         )
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
+    if config.retain_late_afterstates and resume_from is None:
+        seq.save_metadata(retention_marker, {
+            "max_stones": config.max_stones, "safe_greedy_only": True,
+            "completed_through": 0,
+        })
+    elif not config.retain_late_afterstates and retention_marker.exists():
+        seq.save_metadata(retention_marker, {
+            "max_stones": config.max_stones, "safe_greedy_only": False,
+        })
     weights_dir = (
         seq.ensure_model_checkpoint_run_dir(weights_dir)
         if weights_dir is not None else None
@@ -791,10 +909,18 @@ def run_self_play(
                     "Final net score for team 0, copied to selected after-throw states."
                 ),
                 "retained_previous_row_probability": config.retention_probability(),
+                "retain_late_afterstates": config.retain_late_afterstates,
+                "retention_note": (
+                    "Rows after the last two model-controlled turns are retained "
+                    "indefinitely; the probability applies to earlier rows."
+                    if config.retain_late_afterstates
+                    else "The retention probability applies to all previous rows."
+                ),
                 "throw_search": {
                     "grid_size": list(config.grid_size),
                     "robust_top_fraction": config.robust_top_fraction,
                     "exploration_temperature": config.exploration_temperature,
+                    "epsilon": config.epsilon,
                     "perturbations": asdict(config.perturbations),
                 },
             },
@@ -806,10 +932,12 @@ def run_self_play(
                 "optimizer": "mini-batch gradient descent",
                 "regularization": 0.0,
                 "learning_rate": config.learning_rate,
-                "learning_rate_schedule": (
-                    "learning_rate * 0.5 * (1 + cos(pi * iteration / iterations_per_checkpoint))"
+                "learning_rate_schedule": config.learning_rate_schedule,
+                "normalizer_mode": (
+                    "frozen from the supplied checkpoint"
+                    if config.freeze_normalizer
+                    else "refit from the combined training data for each checkpoint"
                 ),
-                "normalizer": "refit from the combined training data for each checkpoint",
                 "seed": "run seed + checkpoint index; batch shuffle uses seed + epoch",
             },
             "initial_model": input_label(initial_model_path),
@@ -861,10 +989,13 @@ def run_self_play(
         )
         combined = (
             generated if previous is None
-            else retain_and_combine(previous, generated, halflife=config.halflife, rng=rng)
+            else retain_and_combine(
+                previous, generated, halflife=config.halflife, rng=rng,
+                retain_late_afterstates=config.retain_late_afterstates,
+            )
         )
         model, normalizer, epoch_metrics = train_from_weights(
-            model, combined, config=config, seed=seed + i
+            model, normalizer, combined, config=config, seed=seed + i
         )
         losses = [float(entry["cross_entropy"]) for entry in epoch_metrics]
         r_squared = [entry["r_squared"] for entry in epoch_metrics]
@@ -874,7 +1005,13 @@ def run_self_play(
         checkpoint_dir = (
             weights_dir / "checkpoints" if weights_dir is not None else artifact_dir
         )
-        seq.write_model(checkpoint_dir / f"m_{i}.npz", model, normalizer)
+        checkpoint_path = checkpoint_dir / f"m_{i}.npz"
+        seq.write_model(checkpoint_path, model, normalizer)
+        if config.retain_late_afterstates:
+            seq.save_metadata(retention_marker, {
+                "max_stones": config.max_stones, "safe_greedy_only": True,
+                "completed_through": i,
+            })
         record: SelfPlayIteration = {
             "new_rows": generated.final_scores.size,
             "training_rows": combined.final_scores.size,
@@ -914,16 +1051,31 @@ def run_self_play(
                 "checkpoints": saved_checkpoint_metrics,
             })
         previous = combined
+        evaluation_text = (
+            f" | {checkpoint_evaluator(checkpoint_path)}"
+            if checkpoint_evaluator is not None else ""
+        )
         checkpoint_at = perf_counter()
         elapsed = checkpoint_at - started_at
         remaining = elapsed / (i - start + 1) * (config.num_iterations - i)
         loss_text = f"{losses[-1]:.4f}" if losses else "n/a"
+        training_rows = combined.final_scores.size
+        replay_rows = training_rows - generated.final_scores.size
+        updates = (
+            (training_rows + config.batch_size - 1) // config.batch_size
+        ) * config.training_iterations
+        late_rows = int(np.count_nonzero(
+            (combined.thrown_counts() == config.max_stones - 2)
+            | (combined.thrown_counts() == config.max_stones - 1)
+        ))
         print(
             f"Checkpoint {i}/{config.num_iterations} saved | "
-            f"cross-entropy {loss_text} | "
+            f"rows {training_rows} ({generated.final_scores.size} new, "
+            f"{replay_rows} replay; {late_rows} late total) | "
+            f"updates {updates} | training cross-entropy {loss_text}{evaluation_text} | "
             f"iteration {timedelta(seconds=round(checkpoint_at - last_checkpoint_at))} | "
             f"elapsed {timedelta(seconds=round(elapsed))} | "
-            f"ETA {timedelta(seconds=round(remaining))}",
+            f"ETA (average) {timedelta(seconds=round(remaining))}",
             flush=True,
         )
         last_checkpoint_at = checkpoint_at

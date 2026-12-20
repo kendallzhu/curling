@@ -1,0 +1,90 @@
+{
+  "checkpoint": "m_40.npz",
+  "parameters": {
+    "num_games": 50,
+    "start_turn": 0,
+    "seed": 2026,
+    "grid_size": [
+      10,
+      10
+    ],
+    "max_stones": 10,
+    "perturbations": {
+      "angle_offsets_deg": [
+        0.0,
+        -0.2,
+        0.2,
+        -0.4,
+        0.4,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "probabilities": [
+        0.3,
+        0.15,
+        0.15,
+        0.05,
+        0.05,
+        0.1,
+        0.1,
+        0.05,
+        0.05
+      ],
+      "speed_offsets": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.02,
+        0.02,
+        -0.04,
+        0.04
+      ]
+    }
+  },
+  "results": [
+    {
+      "run": "m_40",
+      "opponent": "self",
+      "group": "model_team_0",
+      "num_games": 50,
+      "average_score": -1.1,
+      "standard_error": 0.09147320339189784,
+      "ci95_low": -1.2792874786481199,
+      "ci95_high": -0.9207125213518803,
+      "win_rate": 0.04,
+      "tie_rate": 0.02,
+      "loss_rate": 0.94,
+      "score_counts": {
+        "-3": 1,
+        "-2": 8,
+        "-1": 38,
+        "0": 1,
+        "1": 2
+      }
+    },
+    {
+      "run": "m_40",
+      "opponent": "self",
+      "group": "model_team_1",
+      "num_games": 50,
+      "average_score": 1.1,
+      "standard_error": 0.09147320339189784,
+      "ci95_low": 0.9207125213518803,
+      "ci95_high": 1.2792874786481199,
+      "win_rate": 0.94,
+      "tie_rate": 0.02,
+      "loss_rate": 0.04,
+      "score_counts": {
+        "-1": 2,
+        "0": 1,
+        "1": 38,
+        "2": 8,
+        "3": 1
+      }
+    }
+  ]
+}
