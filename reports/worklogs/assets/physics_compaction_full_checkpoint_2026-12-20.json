@@ -1,0 +1,35 @@
+{
+  "training_config": {
+    "seed": 42,
+    "states": 200,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "safe_greedy_fraction": 0.3,
+    "plain_greedy_fraction": 0.1
+  },
+  "before": {
+    "method": "batched backend (2026-12-13)",
+    "physics_simulations": 562000,
+    "physics_calls": 30,
+    "physics_seconds": 21.704526,
+    "sims_per_second": 25893.216601,
+    "checkpoint_seconds": 24.267152
+  },
+  "after": {
+    "method": "compaction (k=5, m=2000)",
+    "physics_simulations": 562000,
+    "physics_calls": 30,
+    "physics_seconds": 8.603194500001337,
+    "sims_per_second": 65324.57216908355,
+    "checkpoint_seconds": 10.201084062999598,
+    "compaction_events": 102,
+    "compacted_sims": 478911
+  },
+  "throughput_speedup": 2.5228450051493683,
+  "physics_time_reduction_fraction": 0.6036220970685406,
+  "note": "Prior timing is the recorded 2026-12-13 seed-42 batched checkpoint; after timing reruns a same-size checkpoint with the compact backend."
+}

@@ -1,0 +1,145 @@
+{
+  "training_config": {
+    "seed": 7,
+    "states": 200,
+    "checkpoint_count": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10
+  },
+  "batch_capture": "calls 27\u201329: final-turn exact-search, robustness, and rollout batches",
+  "training_seconds_including_capture": 12.761,
+  "timing_repeats": 3,
+  "workloads": {
+    "exact_search": 40000,
+    "robustness": 16000,
+    "rollout": 200
+  },
+  "settings": [
+    {
+      "k": 1,
+      "m": 500
+    },
+    {
+      "k": 2,
+      "m": 500
+    },
+    {
+      "k": 5,
+      "m": 500
+    },
+    {
+      "k": 10,
+      "m": 500
+    },
+    {
+      "k": 5,
+      "m": 2000
+    },
+    {
+      "k": 10,
+      "m": 2000
+    },
+    {
+      "k": 5,
+      "m": 5000
+    },
+    {
+      "k": 10,
+      "m": 5000
+    }
+  ],
+  "all_candidate_outputs_exactly_match_existing_backend": true,
+  "combined_results": [
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 1,
+      "m": 500,
+      "median_seconds": 1.5247432169999229,
+      "speedup": 1.3042049033758127,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 2,
+      "m": 500,
+      "median_seconds": 1.8365647530008573,
+      "speedup": 1.0827701973214239,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 5,
+      "m": 500,
+      "median_seconds": 1.443059256000197,
+      "speedup": 1.378029053021811,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 10,
+      "m": 500,
+      "median_seconds": 1.4530411309992814,
+      "speedup": 1.3685624842792516,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 5,
+      "m": 2000,
+      "median_seconds": 1.4334675560003234,
+      "speedup": 1.38724979974354,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 10,
+      "m": 2000,
+      "median_seconds": 1.504404472999795,
+      "speedup": 1.3218370562506172,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 5,
+      "m": 5000,
+      "median_seconds": 1.4895056739997017,
+      "speedup": 1.3350587478196532,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    },
+    {
+      "workload": "combined_three_batches",
+      "batch_sims": 56200,
+      "k": 10,
+      "m": 5000,
+      "median_seconds": 1.5283948320006857,
+      "speedup": 1.3010889191487518,
+      "compaction_events": "",
+      "compacted_sims": "",
+      "batch_rows_advanced": ""
+    }
+  ]
+}

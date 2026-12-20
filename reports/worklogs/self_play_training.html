@@ -28,6 +28,15 @@
   </header>
   <main>
     <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Physics compaction and larger batches</h2>
+      <p>The merged self-play process uses stopped-row compaction and raises the physics batch cap from 48,000 to 96,000 rows. Boundary removal and model-afterstate selection remain enabled.</p>
+      <figure>
+        <img src="assets/production_compaction_verification_1000states_96k_2026-12-20.png" alt="Measured physics throughput and checkpoint time with and without compaction at a 96,000-row cap">
+        <figcaption>Prior paired seed-42, 1,000-state checkpoint benchmark at the 96,000-row cap, not a measurement of the merged boundary-handling code. See the <a href="performance.html">performance worklog</a> for timings and data sources.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
       <time datetime="2026-12-19">2026-12-19</time>
       <h2 id="twenty-grid-experiment">Twenty-by-twenty search experiment</h2>
       <p>Prepared a separate run with 20-by-20 candidate grids in both training and evaluation, matching the demo's Bot NN grid size. The initial checkpoint and all other training settings remain unchanged from the late-retention run.</p>

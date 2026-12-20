@@ -1,0 +1,29 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10
+  },
+  "original_loop": {
+    "calls": 80,
+    "simulations": 2810000,
+    "physics_seconds": 73.60357318199931,
+    "checkpoint_seconds": 82.6417844409998,
+    "sims_per_second": 38177.49435957032
+  },
+  "production_compaction_k5_m2000": {
+    "calls": 80,
+    "simulations": 2810000,
+    "physics_seconds": 43.77170013099658,
+    "checkpoint_seconds": 52.12966489700011,
+    "sims_per_second": 64196.72965844251
+  },
+  "physics_speedup": 1.6815333414449107,
+  "physics_time_reduction_fraction": 0.40530468510322937,
+  "training_data_and_checkpoint_exactly_equal": true
+}

@@ -135,3 +135,25 @@ def test_replay_undo_handler_ignores_click_outside_undo_button():
 
     assert demo._handle_replay_undo(event, screen, ui_state) is None
     assert len(ui_state.undo_history) == 1
+
+
+def test_replay_fast_forwards_only_after_moving_stone_is_offscreen():
+    screen = pygame.Surface((1260, 710))
+    visible = add_new_stone(
+        empty_board(1), Throw(angle_deg=0.0, speed=2.1, turn=1, team=0)
+    )
+
+    still_visible, fast_forwarded = demo._fast_forward_replay_if_offscreen(
+        visible, screen
+    )
+
+    assert still_visible == visible
+    assert not fast_forwarded
+
+    visible.x[0, 0] = 46.0
+    settled, fast_forwarded = demo._fast_forward_replay_if_offscreen(
+        visible, screen
+    )
+
+    assert fast_forwarded
+    assert not settled.is_any_stone_moving()

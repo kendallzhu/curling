@@ -1,0 +1,5 @@
+method,calls,simulations,seconds,compactions,compacted_sims,checkpoint_seconds,sims_per_second
+"Standard
+paired",80,2810000,92.98423242900026,0,0,104.29518192800015,30220.177406375053
+"Compact
+k=5, m=2000",80,2810000,80.2782936090016,334,2435726,90.5766806380002,35003.23529154978

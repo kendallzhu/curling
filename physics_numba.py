@@ -10,7 +10,7 @@ from constants import (
     mu,
     frac_pivot_time,
 )
-from state import SheetStates
+from state import SheetStates, take_sheet_states
 from physics_boundary import boundary_times, remove_outside
 
 R = STONE_RADIUS_M
@@ -28,6 +28,8 @@ _4R2_NB = float(_4R2)
 _MU_G_NB = float(_mu_g)
 _COLLISION_APPROACH_THRESHOLD_S = 1e-6
 _COLLISION_APPROACH_FRACTION = 0.9
+_STOPPING_COMPACTION_INTERVAL = 5
+_STOPPING_COMPACTION_MIN_SIMS = 2_000
 
 
 # ── JIT kernel 1: separate overlapping stones ────────────────────────────────
@@ -383,13 +385,56 @@ def run_to_next_collision_or_stop_with_events(
 
 
 def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> SheetStates:
+    """Advance all rows until stopped, periodically dropping finished sims.
+
+    Stopped rows are removed every five loop steps when at least 2,000 sims
+    remain. Their final state stays in the original arrays, so the public
+    in-place behavior and original row order are preserved.
+    """
+    if sheet_states.x.shape[0] == 0 or sheet_states.x.shape[1] == 0:
+        return sheet_states
+
     remove_outside(sheet_states)
     separate_overlapping_stones(sheet_states)
     remove_outside(sheet_states)
-    while np.max(sheet_states.velocities.v) > 0:
-        _, sheet_states = run_to_next_collision_or_stop(
-            sheet_states=sheet_states, max_frame_time=max_frame_time
+    working = sheet_states
+    original_rows = np.arange(sheet_states.x.shape[0])
+    step_count = 0
+    while working.velocities.v.size and np.max(working.velocities.v) > 0:
+        _, working = run_to_next_collision_or_stop(
+            sheet_states=working, max_frame_time=max_frame_time
         )
+        step_count += 1
+        if (
+            step_count % _STOPPING_COMPACTION_INTERVAL != 0
+            or working.x.shape[0] < _STOPPING_COMPACTION_MIN_SIMS
+        ):
+            continue
+
+        done_mask = np.max(working.velocities.v, axis=1) == 0
+        done_rows = np.flatnonzero(done_mask)
+        if done_rows.size == 0:
+            continue
+
+        # Before the first compaction, working aliases sheet_states and done
+        # rows are already final in the original arrays. Later finished rows
+        # live in a compact copy, so put them back at their original indices.
+        if working is not sheet_states:
+            destination_rows = original_rows[done_rows]
+            sheet_states.x[destination_rows] = working.x[done_rows]
+            sheet_states.y[destination_rows] = working.y[done_rows]
+            sheet_states.velocities.v[destination_rows] = working.velocities.v[done_rows]
+            sheet_states.velocities.theta[destination_rows] = working.velocities.theta[done_rows]
+
+        keep_rows = np.flatnonzero(~done_mask)
+        working = take_sheet_states(working, keep_rows)
+        original_rows = original_rows[keep_rows]
+
+    if working is not sheet_states and original_rows.size:
+        sheet_states.x[original_rows] = working.x
+        sheet_states.y[original_rows] = working.y
+        sheet_states.velocities.v[original_rows] = working.velocities.v
+        sheet_states.velocities.theta[original_rows] = working.velocities.theta
     return sheet_states
 
 

@@ -9,7 +9,7 @@ import curling_nn
 import threading
 import json
 
-from physics import run_to_next_collision_or_stop
+from physics import run_to_next_collision_or_stop, run_until_stopping
 from scoring import get_score
 from data_generation import generate_random_sheet_state_for_turn
 from presets import (
@@ -199,6 +199,41 @@ def _advance_replay_frame(sheet_states, sim_seconds):
         remaining -= step_seconds
     elapsed_by_sim = np.full((len(current.x), 1), elapsed, dtype=float)
     return elapsed_by_sim, current
+
+
+def _has_visible_moving_stones(sheet_states, surface):
+    sw, sh = surface.get_size()
+    half_h = sh // 2
+    half_w = constants.SHEET_W_M / 2
+    scale = min(sw / half_w, half_h / constants.SHEET_H_M)
+    ox = (sw - int(half_w * scale)) // 2
+    visible_bottom = sh - PANEL_H
+    x = sheet_states.x[constants.ui_sim_index]
+    y = sheet_states.y[constants.ui_sim_index]
+    speed = sheet_states.velocities.v[constants.ui_sim_index]
+    for stone_index in np.flatnonzero(speed > 0):
+        x_position = float(x[stone_index])
+        y_position = float(y[stone_index])
+        if 0 <= x_position <= half_w:
+            x_offset, screen_oy = 0.0, 0
+        elif half_w <= x_position <= constants.SHEET_W_M:
+            x_offset, screen_oy = half_w, half_h
+        else:
+            continue
+        screen_x = int((x_position - x_offset) * scale) + ox
+        screen_y = int(y_position * scale) + screen_oy
+        if 0 <= screen_x < sw and 0 <= screen_y < visible_bottom:
+            return True
+    return False
+
+
+def _fast_forward_replay_if_offscreen(sheet_states, surface):
+    if (
+        not sheet_states.is_any_stone_moving()
+        or _has_visible_moving_stones(sheet_states, surface)
+    ):
+        return sheet_states, False
+    return run_until_stopping(sheet_states=copy.deepcopy(sheet_states)), True
 
 
 def _run_bot_suggestions(
@@ -578,6 +613,13 @@ if __name__ == "__main__":
             ):
                 possible_throws_window.set_scores(None)
                 break
+
+        if replay_game is not None:
+            next_sheet_states, fast_forwarded = _fast_forward_replay_if_offscreen(
+                next_sheet_states, screen
+            )
+            if fast_forwarded:
+                has_state_changed = True
 
         if replay_game is not None:
             replay_turn = min(int(next_sheet_states.x.shape[1]), replay_max_stones)
