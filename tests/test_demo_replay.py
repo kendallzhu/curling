@@ -9,18 +9,40 @@ import pytest
 
 import demo
 from bot import DEFAULT_THROW_PERTURBATIONS
+from constants import STONE_RADIUS_M
 import scoring
 import self_play_evaluation
 import sequential_training as seq
 import user_interface
 from state import Throw, add_new_stone, empty_board
-from throw_projection import run_throw_projection
+from throw_projection import ProjectedPath, ThrowProjection
 
 STONES_PER_SIDE = demo.STONES_PER_SIDE
 
 
+def test_new_demo_board_separates_overlapping_stones(monkeypatch):
+    states = add_new_stone(
+        empty_board(1), Throw(angle_deg=0, speed=0, turn=0, team=0)
+    )
+    states = add_new_stone(
+        states, Throw(angle_deg=0, speed=0, turn=0, team=1)
+    )
+    states.x[0] = [39.6, 39.65]
+    states.y[0] = [2.5, 2.5]
+    monkeypatch.setattr(
+        demo, "generate_random_sheet_state_for_turn", lambda **kwargs: states
+    )
+
+    board = demo._new_nn_start_state(np.random.default_rng(1))
+
+    distance = np.hypot(
+        board.x[0, 0] - board.x[0, 1], board.y[0, 0] - board.y[0, 1]
+    )
+    assert distance >= 2 * STONE_RADIUS_M
+
+
 def test_background_projection_worker_runs_real_physics():
-    task = demo._BackgroundTask(run_throw_projection)
+    task = demo._BackgroundTask(demo._run_demo_throw_projection)
     try:
         task.submit(empty_board(1), Throw(angle_deg=0, speed=2.1, turn=1, team=0))
         deadline = time.monotonic() + 30
@@ -31,6 +53,15 @@ def test_background_projection_worker_runs_real_physics():
                 time.sleep(0.02)
         assert result is not None
         assert result.paths
+        plain = pygame.Surface((1260, 710))
+        projected = pygame.Surface((1260, 710))
+        user_interface.render_sheet(plain, empty_board(1).get_sheet(0))
+        user_interface.render_sheet(
+            projected, empty_board(1).get_sheet(0), projection=result
+        )
+        assert np.any(
+            pygame.surfarray.array3d(plain) != pygame.surfarray.array3d(projected)
+        )
     finally:
         task.process.terminate()
         task.process.join()
@@ -86,11 +117,19 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
 
         def send(self, request):
             self.requests += 1
+            self.request = request
             submissions.append((self.name, frame, request[0][0].x.shape[1]))
 
         def recv(self):
             if self.name != "_run_bot_suggestions":
-                return True, None
+                throw = self.request[0][1]
+                return True, ThrowProjection(
+                    paths=(ProjectedPath(
+                        team=throw.team,
+                        line_points=((11.0, 2.5), (throw.angle_deg, throw.speed)),
+                    ),),
+                    collisions=(),
+                )
             throw = old_throw if self.requests == 1 else new_throw
             nn_throw = old_nn_throw if self.requests == 1 else new_nn_throw
             return True, (
@@ -163,13 +202,16 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
                 pos=user_interface.get_preset_button_rects()[0].center,
                 button=1,
             )]
-        if frame == 6:
+        if frame == 8:
             return [pygame.event.Event(pygame.QUIT)]
         return []
 
     def render_controls(surface, ui, *args, **kwargs):
         ui.auto_throw = True
         frames[-1].extend((ui.bot_throw, ui.to_next_throw(0)))
+
+    def render_sheet(surface, state, *, projection):
+        frames.append([len(state.stones), projection])
 
     initial = add_new_stone(
         empty_board(1), Throw(angle_deg=0, speed=0, turn=1, team=0)
@@ -186,18 +228,22 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
     monkeypatch.setattr(pygame.display, "flip", lambda: window_events.append("main presented"))
     monkeypatch.setattr(pygame.event, "get", get_events)
     monkeypatch.setattr(pygame.time, "wait", lambda _: None)
-    monkeypatch.setattr(user_interface, "render_sheet", lambda surface, state, **_: frames.append([len(state.stones)]))
+    monkeypatch.setattr(user_interface, "render_sheet", render_sheet)
     monkeypatch.setattr(user_interface, "render_ui", render_controls)
     monkeypatch.setattr(sys, "argv", ["demo.py", *(["--small"] if small else [])])
 
     with pytest.raises(SystemExit):
         runpy.run_module("demo", run_name="__main__")
 
-    assert [entry[0] for entry in frames] == [1, 0, 0, 0, 0]
-    assert old_throw not in [entry[1] for entry in frames]
-    assert frames[-1][1] == new_throw
-    assert old_nn_throw not in [entry[2] for entry in frames]
-    assert frames[-1][2] == (new_nn_throw if nn_available else new_throw)
+    assert [entry[0] for entry in frames] == [1, 0, 0, 0, 0, 0, 0]
+    assert old_throw not in [entry[2] for entry in frames]
+    assert frames[-1][2] == new_throw
+    assert old_nn_throw not in [entry[3] for entry in frames]
+    selected_throw = new_nn_throw if nn_available else new_throw
+    assert frames[-1][3] == selected_throw
+    assert frames[-1][1].paths[0].line_points[-1] == (
+        selected_throw.angle_deg, selected_throw.speed
+    )
     assert [item[2] for item in submissions if item[0] == "_run_bot_suggestions"] == [1, 0]
     assert window_events[:3] == ["companion created", "main presented", "companion presented"]
     assert window_events.count("maximized") == (0 if small else 1)

@@ -11,6 +11,7 @@ import queue
 import threading
 import traceback
 import json
+from numba import set_num_threads
 from pygame._sdl2.video import Window
 
 from physics import run_to_next_collision_or_stop, run_until_stopping
@@ -56,6 +57,13 @@ def _should_quit(event) -> bool:
 def _quit_demo() -> None:
     pygame.quit()
     sys.exit(0)
+
+
+def _new_nn_start_state(rng):
+    states = generate_random_sheet_state_for_turn(
+        turn=constants.demo_start_turn, rng=rng
+    )
+    return run_until_stopping(sheet_states=states)
 
 
 def _load_replay(path, game_index):
@@ -304,6 +312,11 @@ def _run_bot_suggestions(
     )
 
 
+def _run_demo_throw_projection(sheet_states, throw):
+    set_num_threads(1)
+    return run_throw_projection(sheet_states, throw)
+
+
 def _background_worker(connection, function):
     while True:
         try:
@@ -426,9 +439,7 @@ if __name__ == "__main__":
 
     def new_nn_start_state():
         seed = start_state_seeds.spawn(1)[0]
-        return generate_random_sheet_state_for_turn(
-            turn=constants.demo_start_turn, rng=np.random.default_rng(seed)
-        )
+        return _new_nn_start_state(np.random.default_rng(seed))
 
     previous_sheet_states = (
         _replay_state(replay_game, 0) if replay_game is not None else new_nn_start_state()
@@ -468,7 +479,7 @@ if __name__ == "__main__":
     replay_max_stones = int(replay_metadata["max_stones"]) if replay_metadata else 0
     replay_speed_multiplier = 5
     suggestion_task = _BackgroundTask(_run_bot_suggestions)
-    projection_task = _BackgroundTask(run_throw_projection)
+    projection_task = _BackgroundTask(_run_demo_throw_projection)
     board_revision = 0
     suggestion_revision = None
     completed_suggestion_revision = None
