@@ -172,6 +172,11 @@ def _simulate_candidates_with_trajectories(states, *, max_steps=2000):
                 speed = float(previous_speed[candidate_index, stone_index])
                 theta = float(previous_theta[candidate_index, stone_index])
                 rotation = int(previous_rotation[candidate_index, stone_index])
+                points = _sample_physics_segment(
+                    start, None if end[0] == NOT_IN_PLAY_X else end,
+                    speed, theta, rotation, duration, max_spacing_s=0.025,
+                )
+                end = points[-1]
                 segment_records.append(
                     (
                         candidate_index,
@@ -184,10 +189,6 @@ def _simulate_candidates_with_trajectories(states, *, max_steps=2000):
                         duration,
                         end,
                     )
-                )
-                points = _sample_physics_segment(
-                    start, end, speed, theta, rotation, duration,
-                    max_spacing_s=0.025,
                 )
                 sampled_path = np.asarray([start, *points], dtype=float)
                 chord_count = len(sampled_path) - 1

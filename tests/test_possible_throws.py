@@ -1,8 +1,15 @@
+import copy
+
 import numpy as np
+import pytest
 
 import possible_throws
-from state import Throws, add_stones_from_throws, empty_board, tile_sheet_states
-from throw_projection import minimum_distance_to_physics_segment
+from constants import NOT_IN_PLAY_X, SHEET_H_M, SHEET_W_M, STONE_RADIUS_M
+from state import (
+    Throw, Throws, add_new_stone, add_stones_from_throws, empty_board,
+    tile_sheet_states,
+)
+from throw_projection import minimum_distance_to_physics_segment, run_throw_projection
 
 
 class _FakeValueNetwork:
@@ -88,6 +95,36 @@ def test_batched_simulation_saves_motion_parameters_for_projection_and_lookup():
     assert len(trajectories.chord_candidate_indices) > 0
     assert len(projection.paths) == 1
     assert projection.paths[0].line_points[0] == release_point
+
+
+@pytest.mark.parametrize(
+    ("start", "theta", "expected_end"),
+    [
+        ((44.9, 2.5), 0.0, (SHEET_W_M + STONE_RADIUS_M, 2.5)),
+        ((30.0, 4.9), np.pi / 2, (30.0, SHEET_H_M + STONE_RADIUS_M)),
+    ],
+)
+def test_off_board_trajectory_ends_at_exit_not_sentinel(start, theta, expected_end):
+    states = add_new_stone(
+        empty_board(1), Throw(angle_deg=0, speed=2.0, turn=0, team=0)
+    )
+    states.x[0, 0], states.y[0, 0] = start
+    states.velocities.theta[0, 0] = theta
+
+    settled, trajectories = possible_throws._simulate_candidates_with_trajectories(
+        copy.deepcopy(states)
+    )
+    assert settled.x[0, 0] == NOT_IN_PLAY_X
+    cached_path = trajectories.projection_for(0).paths[0].line_points
+    np.testing.assert_allclose(cached_path[-1], expected_end, atol=1e-6)
+    np.testing.assert_allclose(trajectories.chord_ends[-1], expected_end, atol=1e-6)
+    assert all(point[0] >= start[0] - 1e-6 for point in cached_path)
+
+    projection = run_throw_projection(
+        states, Throw(angle_deg=0, speed=2.0, turn=0, team=1)
+    )
+    exiting_path = next(path for path in projection.paths if path.team == 0)
+    np.testing.assert_allclose(exiting_path.line_points[-1], expected_end, atol=1e-6)
 
 
 def test_clicking_each_heatmap_selects_its_curl_direction():

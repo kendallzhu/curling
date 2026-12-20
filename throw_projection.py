@@ -68,7 +68,8 @@ def _sample_physics_segment(
             x = start[0] + (math.sin(current_theta) - math.sin(theta)) / turn_factor
             y = start[1] + (math.cos(theta) - math.cos(current_theta)) / turn_factor
         samples.append((x, y))
-    samples[-1] = end
+    if end is not None:
+        samples[-1] = end
     return samples
 
 
@@ -162,10 +163,14 @@ def run_throw_projection(
         duration = float(step_times[0, 0])
 
         for stone_index in range(stone_count):
-            if states.x[0, stone_index] == NOT_IN_PLAY_X:
+            if previous_x[stone_index] == NOT_IN_PLAY_X:
                 continue
             old_point = (float(previous_x[stone_index]), float(previous_y[stone_index]))
-            new_point = (float(states.x[0, stone_index]), float(states.y[0, stone_index]))
+            new_point = (
+                None
+                if states.x[0, stone_index] == NOT_IN_PLAY_X
+                else (float(states.x[0, stone_index]), float(states.y[0, stone_index]))
+            )
             if old_point != new_point:
                 if not line_points[stone_index]:
                     line_points[stone_index].append(old_point)
