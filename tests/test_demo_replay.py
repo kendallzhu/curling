@@ -92,18 +92,17 @@ def test_background_suggestion_worker_runs_real_search():
         task.connection.close()
 
 
-@pytest.mark.parametrize("small", [False, True])
 @pytest.mark.parametrize("nn_available", [False, True])
 def test_empty_renders_while_search_runs_and_discards_old_result(
-    monkeypatch, small, nn_available
+    monkeypatch, nn_available
 ):
     import data_generation
     import possible_throws
-    import pygame._sdl2.video
 
     frames = []
     submissions = []
     window_events = []
+    initial_sizes = []
     frame = 0
     old_throw = Throw(angle_deg=1.0, speed=2.1, turn=1, team=1)
     new_throw = Throw(angle_deg=2.0, speed=2.2, turn=1, team=0)
@@ -185,14 +184,6 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
         def present(self, **kwargs):
             window_events.append("companion presented")
 
-    class MainWindow:
-        @staticmethod
-        def from_display_module():
-            return MainWindow()
-
-        def maximize(self):
-            window_events.append("maximized")
-
     def get_events():
         nonlocal frame
         frame += 1
@@ -213,24 +204,27 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
     def render_sheet(surface, state, *, projection):
         frames.append([len(state.stones), projection])
 
+    def set_mode(size, flags):
+        initial_sizes.append(size)
+        return pygame.Surface(size)
+
     initial = add_new_stone(
         empty_board(1), Throw(angle_deg=0, speed=0, turn=1, team=0)
     )
     monkeypatch.setattr(demo.multiprocessing, "get_context", lambda _: Context())
     monkeypatch.setattr(demo.threading, "Thread", Thread)
-    monkeypatch.setattr(pygame._sdl2.video, "Window", MainWindow)
     monkeypatch.setattr(possible_throws, "PossibleThrowsWindow", PossibleWindow)
     monkeypatch.setattr(data_generation, "generate_random_sheet_state_for_turn", lambda **_: initial)
     monkeypatch.setattr(demo.curling_nn, "load_v_weights", lambda _: (None, None))
     monkeypatch.setattr(pygame, "init", lambda: pygame.font.init())
     monkeypatch.setattr(pygame, "quit", lambda: None)
-    monkeypatch.setattr(pygame.display, "set_mode", lambda size, flags: pygame.Surface(size))
+    monkeypatch.setattr(pygame.display, "set_mode", set_mode)
     monkeypatch.setattr(pygame.display, "flip", lambda: window_events.append("main presented"))
     monkeypatch.setattr(pygame.event, "get", get_events)
     monkeypatch.setattr(pygame.time, "wait", lambda _: None)
     monkeypatch.setattr(user_interface, "render_sheet", render_sheet)
     monkeypatch.setattr(user_interface, "render_ui", render_controls)
-    monkeypatch.setattr(sys, "argv", ["demo.py", *(["--small"] if small else [])])
+    monkeypatch.setattr(sys, "argv", ["demo.py"])
 
     with pytest.raises(SystemExit):
         runpy.run_module("demo", run_name="__main__")
@@ -246,9 +240,7 @@ def test_empty_renders_while_search_runs_and_discards_old_result(
     )
     assert [item[2] for item in submissions if item[0] == "_run_bot_suggestions"] == [1, 0]
     assert window_events[:3] == ["companion created", "main presented", "companion presented"]
-    assert window_events.count("maximized") == (0 if small else 1)
-    if not small:
-        assert window_events[3] == "maximized"
+    assert initial_sizes == [(1260, 710)]
 
 
 @pytest.mark.parametrize("model_team", [0, 1])

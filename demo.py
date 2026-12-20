@@ -12,7 +12,6 @@ import threading
 import traceback
 import json
 from numba import set_num_threads
-from pygame._sdl2.video import Window
 
 from physics import run_to_next_collision_or_stop, run_until_stopping
 from scoring import get_score
@@ -408,11 +407,6 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Curling simulator demo")
     parser.add_argument(
-        "--small",
-        action="store_true",
-        help="Use a smaller window that fits a standard laptop display",
-    )
-    parser.add_argument(
         "--replay",
         type=str,
         help="Open a replay archive and step through its actual throws",
@@ -430,9 +424,8 @@ if __name__ == "__main__":
         replay_metadata, replay_game = _load_replay(args.replay, args.replay_game)
 
     pygame.init()
-    monitor_size_multiplier = 0.7 if args.small else 1.8
-    window_width = 1800 * monitor_size_multiplier
-    window_height = window_width / 2 + PANEL_H
+    window_width = 1260
+    window_height = window_width // 2 + PANEL_H
     screen = pygame.display.set_mode((window_width, window_height), pygame.RESIZABLE)
     possible_throws_window = PossibleThrowsWindow()
     start_state_seeds = np.random.SeedSequence()
@@ -484,7 +477,6 @@ if __name__ == "__main__":
     suggestion_revision = None
     completed_suggestion_revision = None
     projection_request = None
-    maximize_on_first_frame = not args.small
 
     while True:
         start_time = time.time()
@@ -767,10 +759,6 @@ if __name__ == "__main__":
             speed=ui_state.speed_val,
             turn=ui_state.turn_val,
         )
-        if maximize_on_first_frame:
-            Window.from_display_module().maximize()
-            maximize_on_first_frame = False
-
         projection_result = projection_task.poll()
         if projection_result is not None and projection_sheet is not None:
             requested_sheet, requested_signature = projection_request
