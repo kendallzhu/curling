@@ -1,0 +1,189 @@
+{
+  "run_name": "2026-12-20_fused_uncapped_20x20_1000games_2iters",
+  "seed": 0,
+  "config": {
+    "start_turn": 0,
+    "max_stones": 10,
+    "num_stones_per_side": 5,
+    "games_per_training_iteration": 1000,
+    "grid_size": [
+      20,
+      20
+    ],
+    "throw_candidates_per_board": 800,
+    "training_epochs_per_checkpoint": 10,
+    "batch_size": 100,
+    "robust_top_fraction": 0.05,
+    "safe_greedy_fraction": 0.3,
+    "plain_greedy_fraction": 0.1,
+    "physics_batch_cap_rows": null,
+    "physics_backend": "Numba fused float64",
+    "initial_dataset": null,
+    "num_iterations": 2
+  },
+  "wall_seconds": 141.69764846100043,
+  "physics_simulations": 22420000,
+  "physics_calls": 60,
+  "physics_sims_per_second": 286207.49395085184,
+  "physics_calls_by_stage": {
+    "exact_candidates": {
+      "rows": 16000000,
+      "calls": 20,
+      "seconds": 49.50606870100091,
+      "sims_per_second": 323192.69980079256
+    },
+    "robustness": {
+      "rows": 6400000,
+      "calls": 20,
+      "seconds": 28.6700129880046,
+      "sims_per_second": 223229.7558664424
+    },
+    "selected_rollout": {
+      "rows": 20000,
+      "calls": 20,
+      "seconds": 0.15869456199652632,
+      "sims_per_second": 126028.26302540714
+    }
+  },
+  "physics_batch_sizes_by_stage": {
+    "exact_candidates": [
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000
+    ],
+    "robustness": [
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000
+    ],
+    "selected_rollout": [
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000
+    ]
+  },
+  "timing_categories": {
+    "physics_backend_simulations": {
+      "seconds": 78.33477625100204,
+      "share_of_wall": 0.5528304605038113
+    },
+    "self_play_neural_network_inference": {
+      "seconds": 15.110250537994943,
+      "share_of_wall": 0.10663727099291807
+    },
+    "neural_network_weight_updates": {
+      "seconds": 1.4249569860057818,
+      "share_of_wall": 0.010056320633986909
+    },
+    "physics_cache_hashing_and_io": {
+      "seconds": 0.0,
+      "share_of_wall": 0.0
+    },
+    "rollout_candidate_and_feature_preparation": {
+      "seconds": 45.73890299100458,
+      "share_of_wall": 0.32279225158484787
+    },
+    "training_cross_entropy_evaluation": {
+      "seconds": 0.33695582499967713,
+      "share_of_wall": 0.0023779916509512
+    },
+    "training_metric_inference": {
+      "seconds": 0.23948410899902228,
+      "share_of_wall": 0.0016901064456615574
+    },
+    "training_data_preparation_and_metric_bookkeeping": {
+      "seconds": 0.19806401599635137,
+      "share_of_wall": 0.0013977932460245784
+    },
+    "dataset_checkpoint_and_metadata_writes": {
+      "seconds": 0.29969862600046326,
+      "share_of_wall": 0.0021150571604789162
+    },
+    "previous_data_retention_and_assembly": {
+      "seconds": 0.002403852999123046,
+      "share_of_wall": 1.6964664023938695e-05
+    },
+    "initial_model_loading": {
+      "seconds": 0.0023966640001162887,
+      "share_of_wall": 1.6913929244040523e-05
+    },
+    "remaining_run_orchestration": {
+      "seconds": 0.009758601998328231,
+      "share_of_wall": 6.886918805158648e-05
+    }
+  },
+  "generation_seconds_by_iteration": [
+    69.8876230170008,
+    69.29630676300076
+  ],
+  "training_seconds_by_iteration": [
+    0.7485301830001845,
+    1.450930753000648
+  ],
+  "iterations": {
+    "1": {
+      "new_rows": 10000,
+      "training_rows": 10000,
+      "final_training_cross_entropy": 0.7882269962116693
+    },
+    "2": {
+      "new_rows": 10000,
+      "training_rows": 18665,
+      "final_training_cross_entropy": 0.8036580097917974
+    }
+  },
+  "training_cache_hits": 0,
+  "training_cache_misses": 0,
+  "training_cache_note": "Self-play calls the physics facade directly; disk physics caching is bypassed."
+}

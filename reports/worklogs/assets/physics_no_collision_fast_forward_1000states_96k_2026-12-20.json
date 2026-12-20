@@ -1,0 +1,46 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "physics_batch_cap_rows": 96000
+  },
+  "compaction_only_reference": {
+    "calls": 50,
+    "simulations": 2810000,
+    "physics_seconds": 94.32750601000225,
+    "sims_per_second": 29789.826094861815,
+    "reference_training_seconds_including_state_capture": 110.36575396999979
+  },
+  "no_collision_fast_forward": {
+    "calls": 50,
+    "simulations": 2810000,
+    "physics_seconds": 86.73282643800303,
+    "sims_per_second": 32398.344610717824,
+    "fast_forwarded_simulations": 936507,
+    "proof_seconds": 0.25765856699217693,
+    "proof_fraction_of_physics": 0.002970715674489777,
+    "proof_calls": 45,
+    "proof_rows_checked": 2529000,
+    "state_comparison": {
+      "calls_compared": 50,
+      "simulations_compared": 2810000,
+      "stone_centers_compared": 15455000,
+      "max_abs_center_error_m": 3.730349362740526e-14,
+      "center_coordinates_exceeding_tolerance": 0,
+      "max_abs_theta_error_rad": 8.326672684688674e-17,
+      "velocities_exact": true,
+      "first_team_exact": true,
+      "rotation_directions_exact": true
+    }
+  },
+  "physics_speedup": 1.087564073303064,
+  "physics_time_reduction_fraction": 0.08051394437582082,
+  "state_comparison_tolerance_m": 1e-06,
+  "fast_forward_replayed_identical_physics_inputs_from_full_training_run": true
+}

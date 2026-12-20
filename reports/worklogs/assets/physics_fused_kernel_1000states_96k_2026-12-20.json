@@ -1,0 +1,43 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "physics_batch_cap_rows": 96000,
+    "state_capture_for_timing": false
+  },
+  "production_compaction": {
+    "calls": 50,
+    "simulations": 2810000,
+    "physics_seconds": 42.432355252007255,
+    "checkpoint_seconds": 51.00630663599986,
+    "sims_per_second": 66223.0503895273
+  },
+  "fused_kernel": {
+    "calls": 50,
+    "simulations": 2810000,
+    "physics_seconds": 8.598177812005815,
+    "checkpoint_seconds": 17.255328565001037,
+    "sims_per_second": 326813.4320363017
+  },
+  "physics_speedup": 4.93504044458793,
+  "physics_time_reduction_fraction": 0.7973674154795101,
+  "training_artifacts_exactly_equal": true,
+  "full_state_replay": {
+    "calls_compared": 50,
+    "simulations_compared": 2810000,
+    "stone_centers_compared": 15455000,
+    "max_abs_center_coordinate_error_m": 0.0,
+    "max_center_distance_error_m": 0.0,
+    "center_coordinates_exceeding_1e_6_m": 0,
+    "velocities_exact": true,
+    "theta_exact": true,
+    "first_team_exact": true,
+    "rotation_directions_exact": true
+  }
+}

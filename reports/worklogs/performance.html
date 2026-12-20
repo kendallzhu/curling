@@ -31,6 +31,85 @@
   <main>
     <article class="entry">
       <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Two-minute self-play profile with a 20×20 throw grid</h2>
+      <p>A two-iteration, 1,000-game-per-iteration self-play profile on a 20×20 throw grid completed in 141.7 seconds using the uncapped fused float64 backend. It ran 22.42 million physics simulations in 60 calls at 286.2k sims/s overall; physics took 78.3 seconds (55.3%), and rollout/candidate/feature preparation took 45.7 seconds (32.3%).</p>
+      <figure>
+        <img src="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20.png" alt="Total and detailed pipeline timings for a two-iteration self-play run with 1,000 games per iteration and a 20 by 20 throw grid">
+        <figcaption>Seed 0; 1,000 games per iteration; 800 candidate throws per board; 10 training epochs per checkpoint; uncapped physics batches. Detailed timings: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20_timings.csv">CSV</a>; all run data and per-call physics rows: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20.json">JSON</a> and <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20_physics_calls.csv">physics call CSV</a>. Reproduction script: <a href="../../scratch/profile_fused_uncapped_20x20_training.py">scratch/profile_fused_uncapped_20x20_training.py</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Timing category</th><th>Time (s)</th><th>Share of run</th></tr></thead>
+        <tbody>
+          <tr><td>Physics backend simulations</td><td>78.335</td><td>55.28%</td></tr>
+          <tr><td>Self-play neural network inference</td><td>15.110</td><td>10.66%</td></tr>
+          <tr><td>Neural network weight updates</td><td>1.425</td><td>1.01%</td></tr>
+          <tr><td>Physics cache hashing and I/O</td><td>0.000</td><td>0.00%</td></tr>
+          <tr><td>Rollout, candidate and feature preparation</td><td>45.739</td><td>32.28%</td></tr>
+          <tr><td>Training cross-entropy evaluation</td><td>0.337</td><td>0.24%</td></tr>
+          <tr><td>Training metric inference</td><td>0.239</td><td>0.17%</td></tr>
+          <tr><td>Training data preparation and metric bookkeeping</td><td>0.198</td><td>0.14%</td></tr>
+          <tr><td>Dataset, checkpoint and metadata writes</td><td>0.300</td><td>0.21%</td></tr>
+          <tr><td>Previous-data retention and assembly</td><td>0.002</td><td>&lt;0.01%</td></tr>
+          <tr><td>Initial model loading</td><td>0.002</td><td>&lt;0.01%</td></tr>
+          <tr><td>Remaining run orchestration</td><td>0.010</td><td>&lt;0.01%</td></tr>
+          <tr><th>Total run time</th><th>141.698</th><th>100.00%</th></tr>
+        </tbody>
+      </table>
+      <p>Each of the two iterations completed in about 71 seconds. Per iteration, the 10 turn stages made 10 exact-grid calls of 800,000 rows, 10 robustness calls of 320,000 rows, and 10 selected-rollout calls of 1,000 rows; measured stage throughputs were 323.2k, 223.2k, and 126.0k sims/s respectively. The run used the notebook’s seed, initial model, game fractions, batch size, and 10 training epochs, changing the grid to 20×20 and the game count to 1,000; the separate evaluation cells were not run.</p>
+      <p>Self-play calls the physics facade directly, so no disk physics cache was used. The fused float64 implementation is now the production backend, request batching defaults to uncapped, and the measured run exercised the reusable trig scratch arrays and integer rotation-direction handling that brought the earlier 96k benchmark to about 364k sims/s; the updated kernel passed bit-for-bit checks on 65 batches of 60 sims each, and a separate full-checkpoint replay matched all 2.81 million physics results and training artifacts against the prior Numba backend.</p>
+      <p>Run artifacts: <a href="../../weights/self_play/2026-12-20_fused_uncapped_20x20_1000games_2iters/run_config.json">run configuration</a>, <a href="../../weights/self_play/2026-12-20_fused_uncapped_20x20_1000games_2iters/stats/training_metrics.json">training metrics</a>, and <a href="../../datasets/self_play/2026-12-20_fused_uncapped_20x20_1000games_2iters/">training data directory</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Applying worklog optimizations to the fused backend</h2>
+      <p>The fused backend now reuses per-simulation trig scratch rows and preserves the integer rotation array instead of making a float64 copy; with these changes, it took 7.68s versus 41.78s for production compaction on the same checkpoint. The 96k cap was only 0.4% faster than uncapped, all 2,810,000 captured sims matched bit-for-bit, and every tested cap produced identical training data and weights.</p>
+      <figure>
+        <img src="assets/physics_fused_worklog_improvements_1000states_2026-12-20.png" alt="Production compaction and fused Numba throughput for 96k, 128k, and uncapped batch sizes">
+        <figcaption>Seed-42, 1,000-state, one-checkpoint run; production used its 96k cap and <code>(k, m) = (5, 2000)</code> compaction. The fused backend ran with 96k, 128k, and an effective uncapped limit (largest observed batch 200k). Full timings and state checks: <a href="assets/physics_fused_worklog_improvements_1000states_2026-12-20.json">JSON</a> and <a href="assets/physics_fused_worklog_improvements_1000states_2026-12-20.csv">CSV</a>; reproducible benchmark: <a href="../../scratch/tune_fused_kernel_worklog_improvements.py">scratch/tune_fused_kernel_worklog_improvements.py</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Backend / cap</th><th>Physics calls</th><th>Physics time</th><th>Throughput</th><th>Checkpoint time</th></tr></thead>
+        <tbody>
+          <tr><td>Production compaction / 96k</td><td>50</td><td>41.78s</td><td>67.3k sims/s</td><td>50.24s</td></tr>
+          <tr><td>Fused / 96k</td><td>50</td><td>7.68s</td><td>365.7k sims/s</td><td>15.89s</td></tr>
+          <tr><td>Fused / 128k</td><td>40</td><td>7.88s</td><td>356.6k sims/s</td><td>16.29s</td></tr>
+          <tr><td>Fused / uncapped (200k max observed)</td><td>30</td><td>7.72s</td><td>364.1k sims/s</td><td>15.92s</td></tr>
+        </tbody>
+      </table>
+      <p>The fused kernel already finds each sim’s earliest pair inline and advances sims independently, so the pair-time matrix and active-row compaction do not transfer as separate steps. The existing 96k request batching and rollout merging were retained; 128k was 2.6% slower, while uncapped was effectively tied with 96k in this single-run sample. The prior worklog’s first-step compaction and no-collision proof were excluded because they showed no benefit.</p>
+      <p>I also tried skipping overlap separation after steps without a collision. That shortcut produced two center coordinates outside tolerance, with a maximum center-distance error of 0.0204m, so it was removed; the retained version’s full replay had zero position error and exact velocities, angles, training data, and checkpoint weights.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Fused per-simulation Numba event loop</h2>
+      <p>The fused Numba event loop reduced physics time from 42.43s to 8.60s versus production compaction on the same checkpoint, a 4.93× throughput gain and 79.7% less physics time. It matched all 2,810,000 simulations exactly across 15.455 million stone centers, and the generated training data and checkpoint weights were also exactly equal.</p>
+      <figure>
+        <img src="assets/physics_fused_kernel_1000states_96k_2026-12-20.png" alt="Physics throughput for production active-row compaction and the fused Numba event loop">
+        <figcaption>Paired seed-42, 1,000-state, one-checkpoint run with 50 calls and a 96k physics cap. Timing runs disabled state capture; a separate captured replay compared every physics result, with zero center coordinates outside the 1e-6 m tolerance. Full-state checks, timings, and artifact equality: <a href="assets/physics_fused_kernel_1000states_96k_2026-12-20.json">JSON</a> and <a href="assets/physics_fused_kernel_1000states_96k_2026-12-20.csv">CSV</a>; benchmark: <a href="../../scratch/benchmark_fused_training_checkpoint.py">scratch/benchmark_fused_training_checkpoint.py</a>.</figcaption>
+      </figure>
+      <p>At the time of this benchmark, the fused kernel remained an alternate backend; the later tuning and profiling entries above record its promotion to production.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Why the captured replay showed about 32k sims/s</h2>
+      <p>The roughly 32k sims/s result came from a state-capture replay that wrote about 1.28 GB of physics states; although capture time was outside the backend timer, the extra memory and cache traffic made that rate incomparable with the earlier uncaptured 70.2k result. In a clean paired run on the same 2,810,000 simulations and 50 calls, compaction alone measured 65.1k sims/s and compaction plus the one-time proof measured 64.3k sims/s, so fast-forward added no speedup.</p>
+      <figure>
+        <img src="assets/physics_no_collision_fast_forward_uncaptured_1000states_96k_2026-12-20.png" alt="Uninstrumented throughput comparison of compaction alone and compaction with no-collision fast-forward">
+        <figcaption>Seed-42, 1,000-state, one-checkpoint run with the 96k physics cap and state capture disabled. The clean rerun was about 7% slower than the earlier 70.2k measurement, consistent with run-to-run measurement conditions; the 32k capture result should not be used as the production throughput estimate. Data: <a href="assets/physics_no_collision_fast_forward_uncaptured_1000states_96k_2026-12-20.csv">CSV</a> and <a href="assets/physics_no_collision_fast_forward_uncaptured_1000states_96k_2026-12-20.json">JSON</a>.</figcaption>
+      </figure>
+      <p>The no-collision fast-forward implementation has been removed from the production backend and retained in <a href="../../scratch/physics_numba_fast_forward.py">scratch/physics_numba_fast_forward.py</a> for reference. The separate captured replay verified all 15.455m stone centers within 3.74e-14 m, but the training datasets and checkpoint weights were not exactly equal, and the clean benchmark showed no performance benefit; correctness details are in the <a href="assets/physics_no_collision_fast_forward_1000states_96k_2026-12-20.json">captured replay results</a> and <a href="../../scratch/verify_physics_no_collision_fast_forward.py">verification script</a>.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
+      <h2>Captured no-collision fast-forward replay and position verification</h2>
+      <p>This instrumented replay checked a conservative collision-free bound once at the start of each physics batch, then integrated eligible sims directly to rest. Its captured-input timing (29.8k sims/s for compaction alone and 32.4k sims/s with fast-forward) was affected by state capture and is not representative of the clean paired checkpoint benchmark recorded above; it remains useful for the state-by-state correctness comparison.</p>
+      <figure>
+        <img src="assets/physics_no_collision_fast_forward_1000states_96k_2026-12-20.png" alt="Captured-replay throughput, shown only as part of the state-capture verification run">
+        <figcaption>Paired replay from a seed-42, 1,000-state, one-checkpoint training run at the 96k cap: 2.81m simulations in 50 calls, using identical captured inputs. The proof ran once in 45 calls, checked 2.529m rows, and took 0.258s (0.30% of the captured run's backend time); 936,507 sims were fast-forwarded. All 15.455m stone centers were compared with zero above the 1e-6 m tolerance. Results: <a href="assets/physics_no_collision_fast_forward_1000states_96k_2026-12-20.csv">CSV</a> and <a href="assets/physics_no_collision_fast_forward_1000states_96k_2026-12-20.json">JSON</a>; verifier: <a href="../../scratch/verify_physics_no_collision_fast_forward.py">scratch/verify_physics_no_collision_fast_forward.py</a>.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-20">2026-12-20</time>
       <h2>Production self-play physics batch cap raised to 96k</h2>
       <p>Production self-play now batches up to 96,000 physics rows per call, up from 48,000. In a paired seed-42, 1,000-state checkpoint run, the 96k cap reduced physics time from 55.71s to 40.01s (1.39×), with generated data and checkpoint weights exactly equal.</p>
       <figure>

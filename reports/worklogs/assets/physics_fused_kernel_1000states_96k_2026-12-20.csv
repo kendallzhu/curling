@@ -1,0 +1,3 @@
+method,physics_simulations,physics_calls,physics_seconds,sims_per_second,checkpoint_seconds,training_artifacts_exactly_equal
+production compaction,2810000,50,42.432355252007255,66223.0503895273,51.00630663599986,True
+fused Numba kernel,2810000,50,8.598177812005815,326813.4320363017,17.255328565001037,True

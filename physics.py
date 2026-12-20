@@ -1,8 +1,9 @@
 import physics_numba
+import physics_numba_fused
 from scratch import physics_numpy
 
-run_until_stopping = physics_numba.run_until_stopping
-run_to_next_collision_or_stop = physics_numba.run_to_next_collision_or_stop
+run_until_stopping = physics_numba_fused.run_until_stopping
+run_to_next_collision_or_stop = physics_numba_fused.run_to_next_collision_or_stop
 run_to_next_collision_or_stop_with_events = (
     physics_numba.run_to_next_collision_or_stop_with_events
 )

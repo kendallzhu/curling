@@ -1,0 +1,3 @@
+method,physics_simulations,physics_calls,physics_seconds,sims_per_second,reference_training_wall_s_with_capture,proof_seconds,proof_fraction_of_physics,proof_calls,proof_rows_checked,fast_forwarded_simulations,max_abs_center_error_m,center_coordinates_exceeding_tolerance
+compaction only reference,2810000,50,94.32750601000225,29789.826094861815,110.36575396999979,,,,,,0.0,0
+compaction + no-collision fast-forward,2810000,50,86.73282643800303,32398.344610717824,,0.25765856699217693,0.002970715674489777,45,2529000,936507,3.730349362740526e-14,0

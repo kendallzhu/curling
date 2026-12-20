@@ -117,7 +117,7 @@ def _copy_initial_training_stats(
 
 _pad_states = curling_nn.pad_sheet_states
 _ROW_SELECTION = "model_afterstates_v1"
-_SELF_PLAY_PHYSICS_BATCH_ROWS = 96_000
+_SELF_PLAY_PHYSICS_BATCH_ROWS: int | None = None
 
 
 class EpochMetrics(TypedDict):
@@ -401,14 +401,14 @@ def _slice_throws(throws: state.Throws, start: int, stop: int) -> state.Throws:
 def _run_physics_requests(
     requests: list[tuple[state.SheetStates, state.Throws]],
     *,
-    max_batch_rows: int = _SELF_PLAY_PHYSICS_BATCH_ROWS,
+    max_batch_rows: int | None = _SELF_PLAY_PHYSICS_BATCH_ROWS,
 ) -> list[state.SheetStates]:
-    """Run independent throws together, in bounded batches, without disk caching.
+    """Run independent throws together, without disk caching.
 
-    The 96,000-row cap was exercised by the physics benchmark and keeps larger
-    training configurations from creating unbounded backend temporaries.
+    ``max_batch_rows=None`` combines all independent requests in this stage
+    into one physics call. A positive cap remains available for profiling.
     """
-    if max_batch_rows <= 0:
+    if max_batch_rows is not None and max_batch_rows <= 0:
         raise ValueError("max_batch_rows must be positive")
     result_parts: list[list[state.SheetStates]] = [[] for _ in requests]
     pending_states: list[state.SheetStates] = []
@@ -441,14 +441,18 @@ def _run_physics_requests(
             raise ValueError("each physics request needs one throw per state")
         offset = 0
         while offset < total_rows:
-            count = min(max_batch_rows - pending_rows, total_rows - offset)
+            count = (
+                total_rows - offset
+                if max_batch_rows is None
+                else min(max_batch_rows - pending_rows, total_rows - offset)
+            )
             indices = np.arange(offset, offset + count)
             pending_states.append(state.take_sheet_states(base_states, indices))
             pending_throws.append(_slice_throws(throws, offset, offset + count))
             pending_owners.append((owner, count))
             pending_rows += count
             offset += count
-            if pending_rows == max_batch_rows:
+            if max_batch_rows is not None and pending_rows == max_batch_rows:
                 flush()
     flush()
     return [state.concat(parts) for parts in result_parts]

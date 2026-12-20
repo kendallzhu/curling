@@ -1,0 +1,3 @@
+method,physics_simulations,physics_calls,physics_seconds,sims_per_second,checkpoint_seconds,training_artifacts_exactly_equal
+compaction only,2810000,50,43.18157151200103,65074.05593654794,51.78028239299965,False
+compaction plus no-collision fast-forward,2810000,50,43.67855906699697,64333.624094371844,52.40916028900028,False

@@ -15,7 +15,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 - `state.py` – Vectorized data structures: `SheetStates`, `SheetState`, `StoneState`, `Throws`, `Throw`, and `Velocities`. Core operations include `empty_board`, `tile_sheet_states`, `take_sheet_states`, `add_new_stone(s)`, `add_stones_from_throws`, and `concat`.
 - `constants.py` – Sheet geometry, physical constants, throw bounds, turn options, and default paths under `weights/` and `datasets/`.
-- `physics.py` – Backend facade. The default backend is `physics_numba`; the pure-NumPy reference backend is `scratch.physics_numpy` and is exposed as `run_until_stopping_np` and `run_to_next_collision_or_stop_np`.
+- `physics.py` – Backend facade. The default stopping and next-event backends are `physics_numba_fused` (float64); event-capture calls remain on `physics_numba`. The pure-NumPy reference backend is `scratch.physics_numpy` and is exposed as `run_until_stopping_np` and `run_to_next_collision_or_stop_np`.
 - `physics_numba.py` – Numba collision and motion simulation: `run_to_next_collision_or_stop`, `run_until_stopping`, `apply_collision`, and overlap separation.
 - `scratch/physics_numpy.py` – Slower readable reference implementation; not part of the main runtime path.
 - `scoring.py` – Actual curling scoring: `get_score` and `get_net_score_for_team`.

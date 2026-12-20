@@ -29,7 +29,7 @@ from throw_projection import (
 
 
 WINDOW_SIZE = (1120, 700)
-GRID_SIZE = 41
+GRID_SIZE = 20
 TURNS = (-1, 1)  # counterclockwise, clockwise
 VALUE_MODE = "value"
 IMMEDIATE_MODE = "immediate"

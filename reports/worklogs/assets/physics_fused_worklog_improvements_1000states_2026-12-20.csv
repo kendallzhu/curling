@@ -1,0 +1,5 @@
+method,physics_simulations,physics_calls,physics_seconds,max_batch_rows,sims_per_second,checkpoint_seconds,training_artifacts_exactly_equal
+"production compaction, 96k cap",2810000,50,41.77966981299687,96000,67257.59233084848,50.23694401799912,True
+"fused Numba kernel, 96k cap",2810000,50,7.683261828988179,96000,365730.0847666223,15.888136804000169,True
+"fused Numba kernel, 128k cap",2810000,40,7.879281826990336,128000,356631.48770417075,16.290744034000454,True
+"fused Numba kernel, uncapped cap",2810000,30,7.716604687002473,200000,364149.7930732472,15.918513590999282,True

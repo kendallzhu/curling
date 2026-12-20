@@ -177,8 +177,8 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
     """
     Advance one sim to its next collision, stop or frame boundary.
 
-    Mutates x, y, v, theta in place and returns the time advanced. ``cs`` and
-    ``sn`` are scratch arrays of length num_stones.
+    Mutates x, y, v, theta in place and returns the time advanced and whether
+    a collision was applied. ``cs`` and ``sn`` are reusable scratch rows.
     """
     num_stones = x.shape[0]
 
@@ -261,6 +261,7 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
             v[i] = 0.0
             theta[i] = 0.0
 
+    collision_occurred = False
     if next_event_is_collision:
         first = best_j
         second = best_i
@@ -268,8 +269,9 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
         dyy = y[first] - y[second]
         if dxx * dxx + dyy * dyy < _COLLISION_CHECK_NB:
             _apply_collision_in_place(x, y, v, theta, first, second)
+            collision_occurred = True
 
-    return time_to_next_event
+    return time_to_next_event, collision_occurred
 
 
 @njit(cache=True)
@@ -329,37 +331,36 @@ def _remove_outside_sim(x, y, v, theta):
 
 # ── Parallel kernels over sims ───────────────────────────────────────────────
 @njit(parallel=True, cache=True)
-def _run_to_next_kernel(x, y, v, theta, rot, max_frame_time, times):
+def _run_to_next_kernel(x, y, v, theta, rot, max_frame_time, times, cs_all, sn_all):
     num_sims = x.shape[0]
-    num_stones = x.shape[1]
     for s in prange(num_sims):
         _remove_outside_sim(x[s], y[s], v[s], theta[s])
         _separate_sim(x[s], y[s])
         _remove_outside_sim(x[s], y[s], v[s], theta[s])
         if _sim_is_moving(v[s]):
-            cs = np.empty(num_stones)
-            sn = np.empty(num_stones)
-            times[s] = _step_sim(
-                x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time
+            times[s], _ = _step_sim(
+                x[s], y[s], v[s], theta[s], rot[s], cs_all[s], sn_all[s],
+                max_frame_time,
             )
         else:
             times[s] = max_frame_time
 
 
 @njit(parallel=True, cache=True)
-def _run_until_stopping_kernel(x, y, v, theta, rot, max_frame_time):
+def _run_until_stopping_kernel(x, y, v, theta, rot, max_frame_time, cs_all, sn_all):
     num_sims = x.shape[0]
-    num_stones = x.shape[1]
     for s in prange(num_sims):
-        cs = np.empty(num_stones)
-        sn = np.empty(num_stones)
+        cs = cs_all[s]
+        sn = sn_all[s]
         while True:
             _remove_outside_sim(x[s], y[s], v[s], theta[s])
             _separate_sim(x[s], y[s])
             _remove_outside_sim(x[s], y[s], v[s], theta[s])
             if not _sim_is_moving(v[s]):
                 break
-            _step_sim(x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time)
+            _, _ = _step_sim(
+                x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time
+            )
 
 
 @njit(parallel=True, cache=True)
@@ -380,7 +381,9 @@ def _work_arrays(sheet_states: SheetStates):
     y, y_copied = _float64_work_array(sheet_states.y)
     v, v_copied = _float64_work_array(sheet_states.velocities.v)
     theta, theta_copied = _float64_work_array(sheet_states.velocities.theta)
-    rot = np.ascontiguousarray(sheet_states.rotation_directions, dtype=np.float64)
+    # Keep this small integer array in its original dtype instead of making a
+    # float64 copy of every rotation direction on each physics call.
+    rot = np.ascontiguousarray(sheet_states.rotation_directions)
     copied = (x_copied, y_copied, v_copied, theta_copied)
     return (x, y, v, theta, rot), copied
 
@@ -439,7 +442,9 @@ def run_to_next_collision_or_stop(
 
     work, copied = _work_arrays(sheet_states)
     times = np.empty(num_sims_total)
-    _run_to_next_kernel(*work, float(max_frame_time), times)
+    cs_all = np.empty_like(work[0])
+    sn_all = np.empty_like(work[0])
+    _run_to_next_kernel(*work, float(max_frame_time), times, cs_all, sn_all)
     _write_back(sheet_states, work, copied)
     return times.reshape((num_sims_total, 1)), sheet_states
 
@@ -448,7 +453,9 @@ def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> Sheet
     if sheet_states.x.shape[1] == 0:
         return sheet_states
     work, copied = _work_arrays(sheet_states)
-    _run_until_stopping_kernel(*work, float(max_frame_time))
+    cs_all = np.empty_like(work[0])
+    sn_all = np.empty_like(work[0])
+    _run_until_stopping_kernel(*work, float(max_frame_time), cs_all, sn_all)
     _write_back(sheet_states, work, copied)
     return sheet_states
 
@@ -459,10 +466,18 @@ def _warmup_jit():
     _y = np.array([[0.0, 0.2, 0.0], [0.0, 0.0, 0.1]])
     _v = np.array([[1.0, 0.5, 0.0], [0.0, 0.0, 0.0]])
     _theta = np.zeros((2, 3))
-    _rot = np.array([[1.0, -1.0, 0.0], [0.0, 0.0, 0.0]])
+    _rot = np.array([[1, -1, 0], [0, 0, 0]], dtype=np.int64)
+    _cs = np.empty_like(_x)
+    _sn = np.empty_like(_x)
     _times = np.empty(2)
-    _run_to_next_kernel(_x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, 1.0, _times)
-    _run_until_stopping_kernel(_x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, np.inf)
+    _run_to_next_kernel(
+        _x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, 1.0, _times,
+        _cs.copy(), _sn.copy(),
+    )
+    _run_until_stopping_kernel(
+        _x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, np.inf,
+        _cs.copy(), _sn.copy(),
+    )
     _separate_all_kernel(_x.copy(), _y.copy())
 
 

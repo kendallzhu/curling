@@ -1,0 +1,80 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "production_physics_batch_cap_rows": 96000,
+    "fused_batch_cap_rows": {
+      "96k": 96000,
+      "128k": 128000,
+      "uncapped": 1000000
+    },
+    "state_capture_for_timing": false
+  },
+  "production_compaction": {
+    "calls": 50,
+    "simulations": 2810000,
+    "max_batch_rows": 96000,
+    "physics_seconds": 41.77966981299687,
+    "checkpoint_seconds": 50.23694401799912,
+    "sims_per_second": 67257.59233084848
+  },
+  "fused_kernel_by_batch_cap": {
+    "96k": {
+      "calls": 50,
+      "simulations": 2810000,
+      "max_batch_rows": 96000,
+      "physics_seconds": 7.683261828988179,
+      "checkpoint_seconds": 15.888136804000169,
+      "sims_per_second": 365730.0847666223
+    },
+    "128k": {
+      "calls": 40,
+      "simulations": 2810000,
+      "max_batch_rows": 128000,
+      "physics_seconds": 7.879281826990336,
+      "checkpoint_seconds": 16.290744034000454,
+      "sims_per_second": 356631.48770417075
+    },
+    "uncapped": {
+      "calls": 30,
+      "simulations": 2810000,
+      "max_batch_rows": 200000,
+      "physics_seconds": 7.716604687002473,
+      "checkpoint_seconds": 15.918513590999282,
+      "sims_per_second": 364149.7930732472
+    }
+  },
+  "fused_speedup_vs_production": {
+    "96k": 5.437751666273607,
+    "128k": 5.302471815372992,
+    "uncapped": 5.414255557676656
+  },
+  "fused_physics_time_reduction_vs_production": {
+    "96k": 0.8161004655283786,
+    "128k": 0.81140870997168,
+    "uncapped": 0.8153024013463606
+  },
+  "training_artifacts_exactly_equal_vs_production": {
+    "96k": true,
+    "128k": true,
+    "uncapped": true
+  },
+  "full_state_replay": {
+    "calls_compared": 50,
+    "simulations_compared": 2810000,
+    "stone_centers_compared": 15455000,
+    "max_abs_center_coordinate_error_m": 0.0,
+    "max_center_distance_error_m": 0.0,
+    "center_coordinates_exceeding_1e_6_m": 0,
+    "velocities_exact": true,
+    "theta_exact": true,
+    "first_team_exact": true,
+    "rotation_directions_exact": true
+  }
+}
