@@ -62,7 +62,10 @@ def test_background_suggestion_worker_runs_real_search():
 
 
 @pytest.mark.parametrize("small", [False, True])
-def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, small):
+@pytest.mark.parametrize("nn_available", [False, True])
+def test_empty_renders_while_search_runs_and_discards_old_result(
+    monkeypatch, small, nn_available
+):
     import data_generation
     import possible_throws
     import pygame._sdl2.video
@@ -73,6 +76,8 @@ def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, sm
     frame = 0
     old_throw = Throw(angle_deg=1.0, speed=2.1, turn=1, team=1)
     new_throw = Throw(angle_deg=2.0, speed=2.2, turn=1, team=0)
+    old_nn_throw = Throw(angle_deg=3.0, speed=2.3, turn=-1, team=1)
+    new_nn_throw = Throw(angle_deg=4.0, speed=2.4, turn=-1, team=0)
 
     class Connection:
         def __init__(self):
@@ -87,7 +92,11 @@ def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, sm
             if self.name != "_run_bot_suggestions":
                 return True, None
             throw = old_throw if self.requests == 1 else new_throw
-            return True, (throw, 0, 0, None, None, None, None, throw, None)
+            nn_throw = old_nn_throw if self.requests == 1 else new_nn_throw
+            return True, (
+                throw, 0, 0, nn_throw if nn_available else None,
+                None, None, None, throw, None,
+            )
 
         def close(self):
             pass
@@ -158,6 +167,10 @@ def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, sm
             return [pygame.event.Event(pygame.QUIT)]
         return []
 
+    def render_controls(surface, ui, *args, **kwargs):
+        ui.auto_throw = True
+        frames[-1].extend((ui.bot_throw, ui.to_next_throw(0)))
+
     initial = add_new_stone(
         empty_board(1), Throw(angle_deg=0, speed=0, turn=1, team=0)
     )
@@ -174,7 +187,7 @@ def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, sm
     monkeypatch.setattr(pygame.event, "get", get_events)
     monkeypatch.setattr(pygame.time, "wait", lambda _: None)
     monkeypatch.setattr(user_interface, "render_sheet", lambda surface, state, **_: frames.append([len(state.stones)]))
-    monkeypatch.setattr(user_interface, "render_ui", lambda surface, ui, *args, **kwargs: frames[-1].append(ui.bot_throw))
+    monkeypatch.setattr(user_interface, "render_ui", render_controls)
     monkeypatch.setattr(sys, "argv", ["demo.py", *(["--small"] if small else [])])
 
     with pytest.raises(SystemExit):
@@ -183,6 +196,8 @@ def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch, sm
     assert [entry[0] for entry in frames] == [1, 0, 0, 0, 0]
     assert old_throw not in [entry[1] for entry in frames]
     assert frames[-1][1] == new_throw
+    assert old_nn_throw not in [entry[2] for entry in frames]
+    assert frames[-1][2] == (new_nn_throw if nn_available else new_throw)
     assert [item[2] for item in submissions if item[0] == "_run_bot_suggestions"] == [1, 0]
     assert window_events[:3] == ["companion created", "main presented", "companion presented"]
     assert window_events.count("maximized") == (0 if small else 1)

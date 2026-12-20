@@ -20,7 +20,8 @@ venv/bin/python -m pytest -q
 
 The demo maximizes after its first frame; use `--small` for a smaller window.
 Board changes appear immediately while throw suggestions and previews update
-in the background.
+in the background. Once a search finishes, Bot NN is selected automatically;
+Greedy is selected when Bot NN is unavailable. This does not release a stone.
 
 ## Head-to-head replays
 

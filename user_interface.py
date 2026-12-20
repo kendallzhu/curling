@@ -114,6 +114,14 @@ class UIState:
             team=team,
         )
 
+    def select_throw(self, throw: Throw) -> None:
+        self.angle_val = -throw.angle_deg
+        self.speed_val = throw.speed
+        self.turn_val = throw.turn
+        self.last_perturbation_offset_deg = None
+        self.last_perturbation_speed_offset = 0.0
+        self.last_perturbation_probability = None
+
 
 def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) -> None:
     sw, sh = surface.get_size()
@@ -707,12 +715,7 @@ def _apply_throw(ui_state: UIState, sheet_states, throw: Throw, *, update_contro
 
 
 def _select_bot_throw(ui_state: UIState, sheet_states, throw: Throw):
-    ui_state.angle_val = -throw.angle_deg
-    ui_state.speed_val = throw.speed
-    ui_state.turn_val = throw.turn
-    ui_state.last_perturbation_offset_deg = None
-    ui_state.last_perturbation_speed_offset = 0.0
-    ui_state.last_perturbation_probability = None
+    ui_state.select_throw(throw)
     if ui_state.auto_throw:
         return _apply_throw(ui_state, sheet_states, throw, update_controls=True)
     return sheet_states

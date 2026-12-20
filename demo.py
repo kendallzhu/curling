@@ -812,6 +812,7 @@ if __name__ == "__main__":
                 if bot_throw_v is not None and bot_v_score_probabilities is not None
                 else None
             )
+            ui_state.select_throw(bot_throw_v if bot_throw_v is not None else bot_throw)
             possible_throws_window.set_scores(possible_throw_scores)
 
         if (
