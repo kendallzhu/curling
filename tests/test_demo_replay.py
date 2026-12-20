@@ -1,4 +1,7 @@
 import csv
+import runpy
+import sys
+import time
 
 import numpy as np
 import pygame
@@ -11,8 +14,161 @@ import self_play_evaluation
 import sequential_training as seq
 import user_interface
 from state import Throw, add_new_stone, empty_board
+from throw_projection import run_throw_projection
 
 STONES_PER_SIDE = demo.STONES_PER_SIDE
+
+
+def test_background_projection_worker_runs_real_physics():
+    task = demo._BackgroundTask(run_throw_projection)
+    try:
+        task.submit(empty_board(1), Throw(angle_deg=0, speed=2.1, turn=1, team=0))
+        deadline = time.monotonic() + 30
+        result = None
+        while result is None and time.monotonic() < deadline:
+            result = task.poll()
+            if result is None:
+                time.sleep(0.02)
+        assert result is not None
+        assert result.paths
+    finally:
+        task.process.terminate()
+        task.process.join()
+        task.connection.close()
+
+
+def test_background_suggestion_worker_runs_real_search():
+    model = seq.make_model(
+        seed=0, max_stones=10, num_stones_per_side=5, hidden_layer_size=4
+    )
+    width = seq.feature_width(10)
+    normalizer = seq.dataset.Normalizer(np.zeros(width), np.ones(width))
+    task = demo._BackgroundTask(demo._run_bot_suggestions)
+    try:
+        task.submit(empty_board(1), 0, model, normalizer, heatmap_grid_size=None)
+        deadline = time.monotonic() + 60
+        result = None
+        while result is None and time.monotonic() < deadline:
+            result = task.poll()
+            if result is None:
+                time.sleep(0.02)
+        assert result is not None
+        assert result[0].team == 0
+        assert result[7].team == 0
+    finally:
+        task.process.terminate()
+        task.process.join()
+        task.connection.close()
+
+
+def test_empty_renders_while_search_runs_and_discards_old_result(monkeypatch):
+    import data_generation
+    import possible_throws
+
+    frames = []
+    submissions = []
+    frame = 0
+    old_throw = Throw(angle_deg=1.0, speed=2.1, turn=1, team=1)
+    new_throw = Throw(angle_deg=2.0, speed=2.2, turn=1, team=0)
+
+    class Connection:
+        def __init__(self):
+            self.name = None
+            self.requests = 0
+
+        def send(self, request):
+            self.requests += 1
+            submissions.append((self.name, frame, request[0][0].x.shape[1]))
+
+        def recv(self):
+            if self.name != "_run_bot_suggestions":
+                return True, None
+            throw = old_throw if self.requests == 1 else new_throw
+            return True, (throw, 0, 0, None, None, None, None, throw, None)
+
+        def close(self):
+            pass
+
+    class Process:
+        def __init__(self, *, target, args, daemon):
+            connection, function = args
+            connection.name = function.__name__
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+    class Context:
+        def Pipe(self):
+            connection = Connection()
+            return connection, connection
+
+        def Process(self, **kwargs):
+            return Process(**kwargs)
+
+    class Thread:
+        def __init__(self, *, target, args, daemon):
+            self.target = target
+            self.args = args
+
+        def start(self):
+            self.target(*self.args)
+
+    class PossibleWindow:
+        scores = None
+
+        def set_scores(self, scores):
+            self.scores = scores
+
+        def owns_event(self, event):
+            return False
+
+        def repeat_arrow_if_due(self, *args, **kwargs):
+            return None
+
+        def present(self, **kwargs):
+            pass
+
+    def get_events():
+        nonlocal frame
+        frame += 1
+        if frame == 2:
+            return [pygame.event.Event(
+                pygame.MOUSEBUTTONDOWN,
+                pos=user_interface.get_preset_button_rects()[0].center,
+                button=1,
+            )]
+        if frame == 6:
+            return [pygame.event.Event(pygame.QUIT)]
+        return []
+
+    initial = add_new_stone(
+        empty_board(1), Throw(angle_deg=0, speed=0, turn=1, team=0)
+    )
+    monkeypatch.setattr(demo.multiprocessing, "get_context", lambda _: Context())
+    monkeypatch.setattr(demo.threading, "Thread", Thread)
+    monkeypatch.setattr(possible_throws, "PossibleThrowsWindow", PossibleWindow)
+    monkeypatch.setattr(data_generation, "generate_random_sheet_state_for_turn", lambda **_: initial)
+    monkeypatch.setattr(demo.curling_nn, "load_v_weights", lambda _: (None, None))
+    monkeypatch.setattr(pygame, "init", lambda: pygame.font.init())
+    monkeypatch.setattr(pygame, "quit", lambda: None)
+    monkeypatch.setattr(pygame.display, "set_mode", lambda size, flags: pygame.Surface(size))
+    monkeypatch.setattr(pygame.display, "flip", lambda: None)
+    monkeypatch.setattr(pygame.event, "get", get_events)
+    monkeypatch.setattr(pygame.time, "wait", lambda _: None)
+    monkeypatch.setattr(user_interface, "render_sheet", lambda surface, state, **_: frames.append([len(state.stones)]))
+    monkeypatch.setattr(user_interface, "render_ui", lambda surface, ui, *args, **kwargs: frames[-1].append(ui.bot_throw))
+    monkeypatch.setattr(sys, "argv", ["demo.py", "--small"])
+
+    with pytest.raises(SystemExit):
+        runpy.run_module("demo", run_name="__main__")
+
+    assert [entry[0] for entry in frames] == [1, 0, 0, 0, 0]
+    assert old_throw not in [entry[1] for entry in frames]
+    assert frames[-1][1] == new_throw
+    assert [item[2] for item in submissions if item[0] == "_run_bot_suggestions"] == [1, 0]
 
 
 @pytest.mark.parametrize("model_team", [0, 1])

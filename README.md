@@ -18,6 +18,9 @@ venv/bin/python demo.py
 venv/bin/python -m pytest -q
 ```
 
+Board changes appear immediately while throw suggestions and previews update in
+the background.
+
 ## Head-to-head replays
 
 Record 50 games against safe greedy with the model without hammer. This uses

@@ -6,7 +6,10 @@ import constants
 import bot
 import copy
 import curling_nn
+import multiprocessing
+import queue
 import threading
+import traceback
 import json
 
 from physics import run_to_next_collision_or_stop, run_until_stopping
@@ -300,40 +303,60 @@ def _run_bot_suggestions(
     )
 
 
-def _compute_bot_suggestions_interruptibly(
-    sheet_states, team, v_network, v_normalizer, *, heatmap_grid_size
-):
-    """Run bot search off the UI thread so quit events are still handled."""
-    result = {}
-    error = {}
-    pending_events = []
-
-    def worker():
+def _background_worker(connection, function):
+    while True:
         try:
-            result["value"] = _run_bot_suggestions(
-                sheet_states,
-                team,
-                v_network,
-                v_normalizer,
-                heatmap_grid_size=heatmap_grid_size,
-            )
-        except Exception as exc:  # noqa: BLE001 - surface to main thread
-            error["exc"] = exc
+            args, kwargs = connection.recv()
+        except EOFError:
+            return
+        try:
+            result = function(*args, **kwargs)
+        except Exception:  # noqa: BLE001 - report the worker traceback to the UI
+            connection.send((False, traceback.format_exc()))
+        else:
+            connection.send((True, result))
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    while thread.is_alive():
-        for event in pygame.event.get():
-            if _should_quit(event):
-                _quit_demo()
-            pending_events.append(event)
-        pygame.event.pump()
-        pygame.time.wait(50)
-    for event in pending_events:
-        pygame.event.post(event)
-    if error:
-        raise error["exc"]
-    return result["value"]
+
+class _BackgroundTask:
+    def __init__(self, function):
+        context = multiprocessing.get_context("spawn")
+        self.connection, child_connection = context.Pipe()
+        self.process = context.Process(
+            target=_background_worker, args=(child_connection, function), daemon=True
+        )
+        self.process.start()
+        child_connection.close()
+        self.results = queue.SimpleQueue()
+        self.busy = False
+
+    def submit(self, *args, **kwargs):
+        if self.busy:
+            raise RuntimeError("background task is already running")
+        self.busy = True
+        threading.Thread(
+            target=self._exchange, args=(args, kwargs), daemon=True
+        ).start()
+
+    def _exchange(self, args, kwargs):
+        try:
+            self.connection.send((args, kwargs))
+            self.results.put(self.connection.recv())
+        except Exception:  # noqa: BLE001 - report communication errors to the UI
+            self.results.put((False, traceback.format_exc()))
+
+    def poll(self):
+        if not self.busy:
+            return None
+        try:
+            success, result = self.results.get_nowait()
+        except queue.Empty:
+            if not self.process.is_alive():
+                raise RuntimeError("background worker exited unexpectedly")
+            return None
+        self.busy = False
+        if not success:
+            raise RuntimeError(f"background worker failed:\n{result}")
+        return result
 
 
 
@@ -443,6 +466,12 @@ if __name__ == "__main__":
     replay_controls_turn = -1
     replay_max_stones = int(replay_metadata["max_stones"]) if replay_metadata else 0
     replay_speed_multiplier = 5
+    suggestion_task = _BackgroundTask(_run_bot_suggestions)
+    projection_task = _BackgroundTask(run_throw_projection)
+    board_revision = 0
+    suggestion_revision = None
+    completed_suggestion_revision = None
+    projection_request = None
 
     while True:
         start_time = time.time()
@@ -598,15 +627,24 @@ if __name__ == "__main__":
                                 selected_throw.team,
                             )
                             continue
+            before_event = next_sheet_states
             ui_state, next_sheet_states = handle_mouse_input(
                 event,
                 screen,
                 ui_state,
                 score,
-                previous_sheet_states,
+                next_sheet_states,
                 preset_states=(demo_collisions_sheet_states,),
                 reset_state_factory=new_nn_start_state,
             )
+            if not (next_sheet_states == before_event) or ui_state.bot_suggestions_stale:
+                ui_state.bot_suggestions_stale = True
+                ui_state.bot_throw = None
+                ui_state.bot_throw_safe = None
+                ui_state.bot_throw_v = None
+                ui_state.bot_v_score_probabilities = None
+                ui_state.bot_v_score_team = None
+                possible_throws_window.set_scores(None)
             if (
                 next_sheet_states.is_any_stone_moving()
                 and not previous_sheet_states.is_any_stone_moving()
@@ -644,14 +682,30 @@ if __name__ == "__main__":
             ) = repeated_selection
             ui_state.throw_projection = None
 
+        if (
+            has_state_changed
+            or ui_state.bot_suggestions_stale
+            or not (next_sheet_states == previous_sheet_states)
+        ):
+            board_revision += 1
+            ui_state.bot_suggestions_stale = False
+            ui_state.bot_throw = None
+            ui_state.bot_throw_safe = None
+            ui_state.bot_throw_v = None
+            ui_state.bot_v_score_probabilities = None
+            ui_state.bot_v_score_team = None
+            possible_throws_window.set_scores(None)
+
+        next_team_to_play = int(
+            next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
+        )
+        projection_sheet = None
+        throw = None
         if next_sheet_states.is_any_stone_moving():
             ui_state.throw_projection = None
         elif ui_state.dragging_angle or ui_state.dragging_speed:
             ui_state.throw_projection = None
         else:
-            next_team_to_play = int(
-                next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
-            )
             projection_sheet = take_sheet_states(
                 next_sheet_states, np.array([constants.ui_sim_index])
             )
@@ -672,11 +726,7 @@ if __name__ == "__main__":
                 or throw_signature != projection_throw_signature
                 or not board_is_unchanged
             ):
-                ui_state.throw_projection = run_throw_projection(
-                    projection_sheet, throw
-                )
-                projection_source_sheet = copy.deepcopy(projection_sheet)
-                projection_throw_signature = throw_signature
+                ui_state.throw_projection = None
 
         render_sheet(
             screen,
@@ -689,7 +739,7 @@ if __name__ == "__main__":
             ui_state,
             displayed_score,
             next_team_to_play,
-            hammer_team=1 - int(previous_sheet_states.first_team[constants.ui_sim_index]),
+            hammer_team=1 - int(next_sheet_states.first_team[constants.ui_sim_index]),
             stones_left=tuple(
                 STONES_PER_SIDE
                 - int(next_sheet_states.num_stones(team)[constants.ui_sim_index])
@@ -698,20 +748,34 @@ if __name__ == "__main__":
         )
         if replay_game is not None:
             _replay_speed_button(screen, replay_speed_multiplier)
+        pygame.display.flip()
+        possible_throws_window.present(
+            angle_deg=ui_state.angle_val,
+            speed=ui_state.speed_val,
+            turn=ui_state.turn_val,
+        )
+
+        projection_result = projection_task.poll()
+        if projection_result is not None and projection_sheet is not None:
+            requested_sheet, requested_signature = projection_request
+            if requested_sheet == projection_sheet and requested_signature == throw_signature:
+                ui_state.throw_projection = projection_result
+                projection_source_sheet = requested_sheet
+                projection_throw_signature = requested_signature
         if (
-            has_state_changed or ui_state.bot_suggestions_stale
-        ) and not next_sheet_states.is_any_stone_moving():
-            ui_state.bot_suggestions_stale = False
-            next_team_to_play = int(
-                next_sheet_states.team_with_fewer_stones()[constants.ui_sim_index]
-            )
-            possible_throws_window.set_scores(None)
-            possible_throws_window.present(
-                angle_deg=ui_state.angle_val,
-                speed=ui_state.speed_val,
-                turn=ui_state.turn_val,
-            )
-            pygame.display.flip()
+            projection_sheet is not None
+            and ui_state.throw_projection is None
+            and not projection_task.busy
+        ):
+            projection_request = (copy.deepcopy(projection_sheet), throw_signature)
+            projection_task.submit(projection_request[0], throw)
+
+        suggestion_result = suggestion_task.poll()
+        if (
+            suggestion_result is not None
+            and suggestion_revision == board_revision
+            and not next_sheet_states.is_any_stone_moving()
+        ):
             (
                 bot_throw,
                 bot_exact_score,
@@ -722,17 +786,8 @@ if __name__ == "__main__":
                 bot_v_score_probabilities,
                 bot_throw_safe,
                 possible_throw_scores,
-            ) = _compute_bot_suggestions_interruptibly(
-                next_sheet_states,
-                next_team_to_play,
-                v_network,
-                v_normalizer,
-                heatmap_grid_size=(
-                    None
-                    if replay_game is not None and replay_speed_multiplier == 5
-                    else DEFAULT_HEATMAP_GRID_SIZE
-                ),
-            )
+            ) = suggestion_result
+            completed_suggestion_revision = board_revision
             print("Bot chosen throw:", bot_throw)
             print(
                 f"Bot exact score: {bot_exact_score}, weighted average score: {bot_weighted_score}"
@@ -754,28 +809,46 @@ if __name__ == "__main__":
             )
             possible_throws_window.set_scores(possible_throw_scores)
 
-        pygame.display.flip()
-        possible_throws_window.present(
-            angle_deg=ui_state.angle_val,
-            speed=ui_state.speed_val,
-            turn=ui_state.turn_val,
-        )
+        if (
+            not next_sheet_states.is_any_stone_moving()
+            and completed_suggestion_revision != board_revision
+            and not suggestion_task.busy
+        ):
+            suggestion_revision = board_revision
+            suggestion_task.submit(
+                copy.deepcopy(next_sheet_states),
+                next_team_to_play,
+                v_network,
+                v_normalizer,
+                heatmap_grid_size=(
+                    None
+                    if replay_game is not None and replay_speed_multiplier == 5
+                    else DEFAULT_HEATMAP_GRID_SIZE
+                ),
+            )
 
         max_frame_time = DEMO_MAX_FRAME_TIME
+        rendered_sheet_states = next_sheet_states
         frame_sim_multiplier = (
             replay_speed_multiplier if replay_game is not None else 1
         )
         sim_frame_budget = max_frame_time * frame_sim_multiplier
-        if replay_game is not None and frame_sim_multiplier > 1:
+        if (
+            replay_game is not None
+            and frame_sim_multiplier > 1
+            and next_sheet_states.is_any_stone_moving()
+        ):
             actual_timesteps, next_sheet_states = _advance_replay_frame(
                 next_sheet_states, sim_frame_budget
             )
-        else:
+        elif next_sheet_states.is_any_stone_moving():
             actual_timesteps, next_sheet_states = run_to_next_collision_or_stop(
                 sheet_states=copy.deepcopy(next_sheet_states),
                 max_frame_time=sim_frame_budget,
             )
-        has_state_changed = not (previous_sheet_states == next_sheet_states)
+        else:
+            actual_timesteps = np.full((next_sheet_states.x.shape[0], 1), np.inf)
+        has_state_changed = not (rendered_sheet_states == next_sheet_states)
         previous_sheet_states = next_sheet_states
 
         # Waiting code below

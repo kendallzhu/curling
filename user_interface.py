@@ -802,10 +802,12 @@ def handle_mouse_input(
             # Clear sheet
             next_sheet_states = empty_board(current_sheet_states.x.shape[0])
             ui_state.undo_history.clear()
+            ui_state.bot_suggestions_stale = True
         elif physics_demo_rect.collidepoint(mx, my) and len(preset_states) > 0:
             preset = preset_states[0]
             next_sheet_states = preset() if callable(preset) else preset
             ui_state.undo_history.clear()
+            ui_state.bot_suggestions_stale = True
         elif new_nn_board_rect.collidepoint(mx, my) and reset_state_factory is not None:
             next_sheet_states = reset_state_factory()
             ui_state.undo_history.clear()
