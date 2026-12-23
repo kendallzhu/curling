@@ -23,6 +23,15 @@ throw suggestions and previews update in the background. Once a search
 finishes, Bot NN is selected automatically; Greedy is selected when Bot NN is
 unavailable. This does not release a stone.
 
+## Self-play targets
+
+Self-play samples release noise for earlier throws. For the final greedy throw,
+it simulates every configured release perturbation and trains on the weighted
+distribution of team-0 final scores. Saved datasets store this distribution
+in `score_probabilities` and its mean in `final_scores`. Older sampled-score
+datasets remain usable as one-hot targets. Evaluation games still sample
+releases and report actual scores.
+
 ## Head-to-head replays
 
 Record 50 games against safe greedy with the model without hammer. This uses

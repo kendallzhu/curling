@@ -7,3 +7,6 @@ curling.egg-info/
 venv/
 src/
 ./datasets/value_network/value_100000*
+datasets/self_play_N5_2026-12-22_selfplay_final_throw_distribution_v1/
+datasets/self_play_N5_2026-12-22_selfplay_final_throw_distribution_v2/
+datasets/self_play_N5_2026-12-22_selfplay_final_throw_distribution_v3/

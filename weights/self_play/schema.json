@@ -93,26 +93,81 @@
   },
   "category": "self_play",
   "checkpoint_files": "checkpoints/m_<index>.npz; optional checkpoints/final_model.npz",
+  "description": "Model checkpoints only. Training datasets and physics caches are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
   "input_vector": {
-    "shape": ["batch_size", "1 + 6 * num_stones"],
-    "representation": "Raw board features are concatenated in the segment order below, then normalized per column using feature_means and feature_stdevs saved in each checkpoint. If a standard deviation is zero, that feature is left unscaled.",
     "padding_note": "Version 2 uses the original thrown count per row when boards are padded. Version 1 used the input SheetStates array width, including any upstream padding.",
+    "representation": "Raw board features are concatenated in the segment order below, then normalized per column using feature_means and feature_stdevs saved in each checkpoint. If a standard deviation is zero, that feature is left unscaled.",
     "segments": [
-      {"name": "first_team", "shape": ["batch_size", 1], "meaning": "Team ID (0 or 1) assigned to the first stone slot; subsequent stone-slot teams alternate."},
-      {"name": "not_thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for a future stone slot; otherwise 0."},
-      {"name": "thrown", "shape": ["batch_size", "num_stones"], "meaning": "1 for each stone already thrown, including stones knocked out of play; otherwise 0."},
-      {"name": "x", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot x coordinates in metres; 0 for future slots."},
-      {"name": "y", "shape": ["batch_size", "num_stones"], "meaning": "Stone-slot y coordinates in metres; 0 for future slots."},
-      {"name": "distance_from_house_center", "shape": ["batch_size", "num_stones"], "meaning": "Radial distance from the house center in metres; 0 for future slots."},
-      {"name": "in_house", "shape": ["batch_size", "num_stones"], "meaning": "1 for a thrown stone within house_outer_circle_radius + stone_radius of the center; otherwise 0."}
+      {
+        "meaning": "Team ID (0 or 1) assigned to the first stone slot; subsequent stone-slot teams alternate.",
+        "name": "first_team",
+        "shape": [
+          "batch_size",
+          1
+        ]
+      },
+      {
+        "meaning": "1 for a future stone slot; otherwise 0.",
+        "name": "not_thrown",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      },
+      {
+        "meaning": "1 for each stone already thrown, including stones knocked out of play; otherwise 0.",
+        "name": "thrown",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      },
+      {
+        "meaning": "Stone-slot x coordinates in metres; 0 for future slots.",
+        "name": "x",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      },
+      {
+        "meaning": "Stone-slot y coordinates in metres; 0 for future slots.",
+        "name": "y",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      },
+      {
+        "meaning": "Radial distance from the house center in metres; 0 for future slots.",
+        "name": "distance_from_house_center",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      },
+      {
+        "meaning": "1 for a thrown stone within house_outer_circle_radius + stone_radius of the center; otherwise 0.",
+        "name": "in_house",
+        "shape": [
+          "batch_size",
+          "num_stones"
+        ]
+      }
+    ],
+    "shape": [
+      "batch_size",
+      "1 + 6 * num_stones"
     ]
   },
   "output_vector": {
-    "shape": ["batch_size", "2 * num_stones_per_side + 1"],
-    "representation": "Unnormalized class logits. Applying softmax gives the predicted probability for each final net score from the first team's perspective.",
     "class_index_to_net_score": "column j represents net score j - num_stones_per_side, for j from 0 through 2 * num_stones_per_side. Positive scores favor the first team; negative scores favor the other team.",
+    "representation": "Unnormalized class logits. Applying softmax gives the predicted probability for each final net score from the first team's perspective.",
+    "shape": [
+      "batch_size",
+      "2 * num_stones_per_side + 1"
+    ],
     "training_target": "One-hot vector for the observed final net score."
   },
-  "description": "Model checkpoints only. Training datasets and physics caches are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
   "schema_version": 1
 }

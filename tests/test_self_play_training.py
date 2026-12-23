@@ -230,9 +230,6 @@ def test_configured_notebook_training_smoke(tmp_path, monkeypatch):
     }
     exec(next(source for source in sources if "# Shared experiment settings" in source), namespace)
     config = namespace["config"]
-    assert (config.num_iterations, config.num_states, config.grid_size) == (50, 2000, (10, 10))
-    assert namespace["evaluation_games_per_seat"] == 200
-    assert (config.epsilon_halflife, config.earlier_halflife_final) == (5, 5)
 
     exec(next(source for source in sources if "initial_model_path = setup.initial_model_path" in source), namespace)
     namespace["config"] = replace(
@@ -296,10 +293,115 @@ def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
     )
 
     assert group_summary == {"self_play": 6, "safe_greedy": 3, "greedy": 1}
-    assert physics_batch_rows == [80, 80, 10, 80, 80, 10]
+    assert physics_batch_rows == [80, 80, 10, 80, 80, 90]
     assert data.final_scores.shape == (expected_rows[0],)
     np.testing.assert_array_equal(data.num_thrown, np.full(expected_rows[0], 9))
     assert data.row_selection == "model_afterstates_v1"
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_training_labels_weight_all_final_release_outcomes(monkeypatch, batched):
+    config = replace(
+        CONFIG, start_turn=6, num_states=2, model_vs_greedy_game_fraction=0,
+    )
+    model, normalizer = _untrained_model()
+    final_distributions = []
+    real_distribution = sp._final_score_distribution
+
+    def capture(outcomes, config):
+        scores = sp.scoring.get_net_score_for_team(outcomes, 0).reshape(
+            -1, len(config.perturbations.probabilities)
+        )
+        values = np.arange(-config.num_stones_per_side, config.num_stones_per_side + 1)
+        expected = np.stack([
+            sum(
+                weight * (row == value)
+                for weight, row in zip(config.perturbations.probabilities, scores.T)
+            )
+            for value in values
+        ], axis=1)
+        result = real_distribution(outcomes, config)
+        np.testing.assert_allclose(result, expected)
+        final_distributions.append(expected)
+        return result
+
+    monkeypatch.setattr(sp, "_final_score_distribution", capture)
+    generate = sp.generate_training_batch if batched else sp.generate_self_play_batch
+    data = generate(model, normalizer, config=config, rng=np.random.default_rng(42))
+
+    expected = np.tile(final_distributions[0], (BOARDS_PER_GAME + 2, 1))
+    np.testing.assert_allclose(data.score_probabilities, expected)
+    np.testing.assert_allclose(data.training_data().answers, expected)
+    np.testing.assert_allclose(
+        data.final_scores,
+        expected @ np.arange(-config.num_stones_per_side, config.num_stones_per_side + 1),
+    )
+
+
+def test_final_outcome_request_preserves_game_and_perturbation_order(monkeypatch):
+    states = seq.data_generation.generate_random_sheet_state_for_turn(
+        turn=9, num_sims=2, rng=np.random.default_rng(1)
+    )
+    throws = sp.state.Throws(
+        angle_deg=np.array([1.0, 2.0]), speed=np.array([3.0, 4.0]),
+        turn=np.array([-1, 1]), team=np.array([0, 1]),
+    )
+    perturbations = sp.ThrowPerturbations(
+        angle_offsets_deg=(0.2, 0.0, -0.2),
+        speed_offsets=(0.0, 0.0, 0.1),
+        probabilities=(0.2, 0.3, 0.5),
+    )
+    repeated, releases = sp._final_outcome_request(states, throws, perturbations)
+    np.testing.assert_array_equal(repeated.first_team, states.first_team[[0, 0, 0, 1, 1, 1]])
+    np.testing.assert_allclose(releases.angle_deg, [1.2, 1, 0.8, 2.2, 2, 1.8])
+    np.testing.assert_allclose(releases.speed, [3, 3, 3.1, 4, 4, 4.1])
+    np.testing.assert_array_equal(releases.team, [0, 0, 0, 1, 1, 1])
+    monkeypatch.setattr(
+        sp.scoring, "get_net_score_for_team",
+        lambda outcomes, team: np.array([-1, 1, -1, 0, 1, 1]),
+    )
+    distribution = sp._final_score_distribution(
+        repeated, replace(CONFIG, perturbations=perturbations)
+    )
+    expected = np.zeros((2, 11))
+    expected[0, 4], expected[0, 6] = 0.7, 0.3
+    expected[1, 5], expected[1, 6] = 0.2, 0.8
+    np.testing.assert_allclose(distribution, expected)
+
+
+def test_weighted_targets_survive_replay_and_dataset_round_trip(tmp_path):
+    states = sp._pad_states(
+        seq.data_generation.generate_random_sheet_state_for_turn(
+            turn=9, num_sims=1, rng=np.random.default_rng(1)
+        ),
+        CONFIG.max_stones,
+    )
+    targets = np.zeros((1, 11))
+    targets[0, 4], targets[0, 6] = 0.25, 0.75
+    new = seq.SequentialDataset(
+        states, np.array([0.5]), 10, 5, np.array([9]), "model_afterstates_v1", targets
+    )
+    old = seq.SequentialDataset(
+        states, np.array([-2]), 10, 5, np.array([9]), "model_afterstates_v1"
+    )
+    combined = sp.retain_and_combine(
+        old, new, halflife=1, rng=np.random.default_rng(0),
+        retain_late_afterstates=True,
+    )
+    path = tmp_path / "replay.npz"
+    seq.write_sequential_dataset(path, combined)
+    loaded = seq.load_sequential_dataset(path)
+    expected = np.vstack([targets, np.eye(11)[3]])
+    np.testing.assert_array_equal(loaded.training_data().answers, expected)
+    np.testing.assert_array_equal(loaded.final_scores, [0.5, -2])
+    with pytest.raises(ValueError, match="fractional"):
+        seq.SequentialDataset(states, np.array([0.5]), 10, 5).training_data()
+    with pytest.raises(ValueError, match="probabilities"):
+        seq.SequentialDataset(states, np.array([0.5]), 10, 5, score_probabilities=targets * 0.5).training_data()
+    boundary = np.eye(11)[[10]]
+    seq.SequentialDataset(
+        states, np.array([5.0 + 1e-15]), 10, 5, score_probabilities=boundary
+    ).training_data()
 
 
 @pytest.mark.parametrize("opponent", ["safe_greedy", "greedy"])

@@ -256,12 +256,12 @@ def padded_training_data(
     num_stones_per_side: int,
     num_thrown: np.ndarray | None = None,
     normalizer: dataset.Normalizer | None = None,
+    score_probabilities: np.ndarray | None = None,
 ) -> dataset.TrainingData:
     raw = raw_padded_sheet_state_features(sheet_states, max_stones, num_thrown)
-    scores = np.asarray(final_scores, dtype=int).reshape(-1)
-    if scores.size != raw.shape[0] or np.any(np.abs(scores) > num_stones_per_side):
+    answers = _score_targets(final_scores, num_stones_per_side, score_probabilities)
+    if answers.shape[0] != raw.shape[0]:
         raise ValueError("score labels do not match the dataset")
-    answers = (scores[:, None] == np.arange(-num_stones_per_side, num_stones_per_side + 1)).astype(float)
     normalizer = (
         dataset.Normalizer.from_features(raw)
         if normalizer is None else normalizer
@@ -273,6 +273,33 @@ def padded_training_data(
     return dataset.TrainingData(normalizer.normalize(raw), answers, normalizer, raw)
 
 
+def _score_targets(
+    final_scores: np.ndarray,
+    num_stones_per_side: int,
+    score_probabilities: np.ndarray | None,
+) -> np.ndarray:
+    scores = np.asarray(final_scores, dtype=float).reshape(-1)
+    values = np.arange(-num_stones_per_side, num_stones_per_side + 1)
+    if not np.all(np.isfinite(scores)) or np.any(
+        np.abs(scores) > num_stones_per_side + 1e-8
+    ):
+        raise ValueError("score labels do not match the dataset")
+    if score_probabilities is None:
+        if np.any(scores != np.rint(scores)):
+            raise ValueError("fractional score labels require score probabilities")
+        return (scores[:, None] == values).astype(float)
+    answers = np.asarray(score_probabilities, dtype=float)
+    if (
+        answers.shape != (scores.size, values.size)
+        or not np.all(np.isfinite(answers))
+        or np.any(answers < 0)
+        or not np.allclose(answers.sum(axis=1), 1.0)
+        or not np.allclose(answers @ values, scores)
+    ):
+        raise ValueError("score probabilities do not match the dataset")
+    return answers
+
+
 @dataclass
 class SequentialDataset:
     sheet_states: state.SheetStates
@@ -281,6 +308,7 @@ class SequentialDataset:
     num_stones_per_side: int
     num_thrown: np.ndarray | None = None
     row_selection: str | None = None
+    score_probabilities: np.ndarray | None = None
 
     def thrown_counts(self) -> np.ndarray:
         if self.num_thrown is not None:
@@ -292,7 +320,12 @@ class SequentialDataset:
     ) -> dataset.TrainingData:
         return padded_training_data(
             self.sheet_states, self.final_scores, self.max_stones, self.num_stones_per_side,
-            self.num_thrown, normalizer,
+            self.num_thrown, normalizer, self.score_probabilities,
+        )
+
+    def score_targets(self) -> np.ndarray:
+        return _score_targets(
+            self.final_scores, self.num_stones_per_side, self.score_probabilities
         )
 
 
@@ -316,6 +349,8 @@ def fixed_validation_splits(
         state.take_sheet_states(data.sheet_states, validation_idx),
         data.final_scores[validation_idx], data.max_stones, data.num_stones_per_side,
         data.thrown_counts()[validation_idx],
+        score_probabilities=(data.score_probabilities[validation_idx]
+                             if data.score_probabilities is not None else None),
     )
     splits = {}
     for train_size in train_sizes:
@@ -324,6 +359,8 @@ def fixed_validation_splits(
             data.final_scores[training_idx[:train_size]],
             data.max_stones, data.num_stones_per_side,
             data.thrown_counts()[training_idx[:train_size]],
+            score_probabilities=(data.score_probabilities[training_idx[:train_size]]
+                                 if data.score_probabilities is not None else None),
         )
         splits[train_size] = (train, validation)
     return splits
@@ -348,6 +385,8 @@ def write_sequential_dataset(path: str | Path, data: SequentialDataset) -> None:
         arrays["num_thrown"] = data.num_thrown
     if data.row_selection is not None:
         arrays["row_selection"] = np.asarray(data.row_selection)
+    if data.score_probabilities is not None:
+        arrays["score_probabilities"] = data.score_probabilities
     np.savez_compressed(path, **arrays)  # type: ignore
 
 
@@ -367,6 +406,7 @@ def load_sequential_dataset(path: str | Path) -> SequentialDataset:
             int(z["max_stones"]), int(z["num_stones_per_side"]),
             np.array(z["num_thrown"], copy=True) if "num_thrown" in z else None,
             str(z["row_selection"].item()) if "row_selection" in z else None,
+            np.array(z["score_probabilities"], copy=True) if "score_probabilities" in z else None,
         )
 
 

@@ -254,6 +254,34 @@ def safe_greedy_throw_policy(
     )
 
 
+def _rollout_until_final_throw(
+    start_states: state.SheetStates,
+    team0_policy: ThrowPolicy,
+    team1_policy: ThrowPolicy,
+    *,
+    config: SelfPlayConfig,
+    rng: np.random.Generator,
+) -> tuple[list[state.SheetStates], state.SheetStates, state.Throws]:
+    final_policy = greedy_throw_policy(
+        ThrowsGridSearcher(*config.grid_size, rng=rng), config, rng
+    )
+    current = start_states
+    visited = []
+    num_throws = config.max_stones - config.start_turn
+    for _ in range(num_throws - 1):
+        visited.append(current)
+        team = int(current.next_team_to_play()[0])
+        policy = (team0_policy, team1_policy)[team]
+        throws = policy(current, team)
+        current = seq.cached_physics.run_until_stopping(
+            sheet_states=current,
+            throws=perturb_throws(throws, config.perturbations, rng),
+        )
+    visited.append(current)
+    team = int(current.next_team_to_play()[0])
+    return visited, current, final_policy(current, team)
+
+
 def rollout_games(
     start_states: state.SheetStates,
     team0_policy: ThrowPolicy,
@@ -262,27 +290,43 @@ def rollout_games(
     config: SelfPlayConfig,
     rng: np.random.Generator,
 ) -> tuple[list[state.SheetStates], state.SheetStates]:
-    """Play to max_stones; return boards before each throw and the final board.
-
-    The last throw always uses the actual-score policy.
-    """
-    final_policy = greedy_throw_policy(
-        ThrowsGridSearcher(*config.grid_size, rng=rng), config, rng
+    """Play to max_stones with a sampled final throw; return visited and final boards."""
+    visited, current, throws = _rollout_until_final_throw(
+        start_states, team0_policy, team1_policy, config=config, rng=rng
     )
-    current = start_states
-    visited = []
-    num_throws = config.max_stones - config.start_turn
-    for throw_index in range(num_throws):
-        visited.append(current)
-        team = int(current.next_team_to_play()[0])
-        is_last_throw = throw_index == num_throws - 1
-        policy = final_policy if is_last_throw else (team0_policy, team1_policy)[team]
-        throws = policy(current, team)
-        current = seq.cached_physics.run_until_stopping(
-            sheet_states=current,
-            throws=perturb_throws(throws, config.perturbations, rng),
-        )
+    current = seq.cached_physics.run_until_stopping(
+        sheet_states=current,
+        throws=perturb_throws(throws, config.perturbations, rng),
+    )
     return visited, current
+
+
+def _final_outcome_request(
+    states: state.SheetStates,
+    throws: state.Throws,
+    perturbations: ThrowPerturbations,
+) -> tuple[state.SheetStates, state.Throws]:
+    count = len(perturbations.probabilities)
+    speed_offsets = perturbations.speed_offsets
+    assert speed_offsets is not None
+    indices = np.repeat(np.arange(states.x.shape[0]), count)
+    return state.take_sheet_states(states, indices), state.Throws(
+        angle_deg=throws.angle_deg[indices] + np.tile(perturbations.angle_offsets_deg, len(throws.angle_deg)),
+        speed=throws.speed[indices] + np.tile(speed_offsets, len(throws.angle_deg)),
+        turn=throws.turn[indices],
+        team=throws.team[indices],
+    )
+
+
+def _final_score_distribution(
+    outcomes: state.SheetStates, config: SelfPlayConfig
+) -> np.ndarray:
+    weights = np.asarray(config.perturbations.probabilities)
+    scores = scoring.get_net_score_for_team(outcomes, 0).reshape(-1, weights.size)
+    values = np.arange(-config.num_stones_per_side, config.num_stones_per_side + 1)
+    if np.any(np.abs(scores) > config.num_stones_per_side):
+        raise ValueError("final score exceeds configured score range")
+    return ((scores[:, :, None] == values) * weights[None, :, None]).sum(axis=1)
 
 
 def label_visited_states(
@@ -290,9 +334,15 @@ def label_visited_states(
     final_state: state.SheetStates,
     *,
     config: SelfPlayConfig,
+    score_probabilities: np.ndarray | None = None,
 ) -> seq.SequentialDataset:
-    """Label every visited board with the final team-0 net score."""
-    final_scores = scoring.get_net_score_for_team(final_state, 0)
+    """Label visited boards with team-0 scores or final-score distributions."""
+    final_scores = (
+        scoring.get_net_score_for_team(final_state, 0)
+        if score_probabilities is None else score_probabilities @ np.arange(
+            -config.num_stones_per_side, config.num_stones_per_side + 1
+        )
+    )
     rows = (
         state.concat([_pad_states(states, config.max_stones) for states in visited])
         if visited else state.take_sheet_states(
@@ -307,6 +357,8 @@ def label_visited_states(
     return seq.SequentialDataset(
         rows, labels, config.max_stones, config.num_stones_per_side, num_thrown,
         _ROW_SELECTION,
+        np.tile(score_probabilities, (len(visited), 1))
+        if score_probabilities is not None else None,
     )
 
 
@@ -319,14 +371,20 @@ def _generate_labeled_rollout(
     rng: np.random.Generator,
     model_team: int | None = None,
 ) -> seq.SequentialDataset:
-    visited, final_state = rollout_games(
+    visited, before_final, final_throws = _rollout_until_final_throw(
         start_states, team0_policy, team1_policy, config=config, rng=rng
     )
+    outcomes = _run_physics_requests([
+        _final_outcome_request(before_final, final_throws, config.perturbations)
+    ])[0]
     after_model_throws = [
         states for states in visited[1:]
         if model_team is None or int(states.stone_teams()[0, -1]) == model_team
     ]
-    return label_visited_states(after_model_throws, final_state, config=config)
+    return label_visited_states(
+        after_model_throws, before_final, config=config,
+        score_probabilities=_final_score_distribution(outcomes, config),
+    )
 
 
 def _generate_start_states(
@@ -412,6 +470,7 @@ def generate_model_vs_greedy_batch(
         states, scores, config.max_stones, config.num_stones_per_side,
         np.concatenate([batch.thrown_counts() for batch in batches]),
         _ROW_SELECTION,
+        np.concatenate([batch.score_targets() for batch in batches]),
     )
 
 
@@ -687,6 +746,16 @@ def _generate_batched_training_rollouts(
                 )[0]
                 _assign_throws(selections[group_index], search_indices, selected)
 
+        if final_throw:
+            outcomes = _run_physics_requests([
+                _final_outcome_request(group.current, selected, config.perturbations)
+                for group, selected in zip(groups, selections)
+            ])
+            final_distributions = [
+                _final_score_distribution(result, config) for result in outcomes
+            ]
+            break
+
         rollout_requests = []
         for group, selected in zip(groups, selections):
             sampled = perturb_throws(selected, config.perturbations, rng)
@@ -696,14 +765,17 @@ def _generate_batched_training_rollouts(
             group.current = next_state
 
     batches = []
-    for group in groups:
+    for group, distribution in zip(groups, final_distributions):
         after_model_throws = [
             states for states in group.visited[1:]
             if (group.team0_policy, group.team1_policy)[
                 int(states.stone_teams()[0, -1])
             ] == "model"
         ]
-        batches.append(label_visited_states(after_model_throws, group.current, config=config))
+        batches.append(label_visited_states(
+            after_model_throws, group.current, config=config,
+            score_probabilities=distribution,
+        ))
     states = state.concat([batch.sheet_states for batch in batches])
     scores = np.concatenate([batch.final_scores for batch in batches])
     if scores.size == 0:
@@ -712,6 +784,7 @@ def _generate_batched_training_rollouts(
         states, scores, config.max_stones, config.num_stones_per_side,
         np.concatenate([batch.thrown_counts() for batch in batches]),
         _ROW_SELECTION,
+        np.concatenate([batch.score_targets() for batch in batches]),
     )
 
 
@@ -774,6 +847,9 @@ def retain_and_combine(
         combined_states, combined_scores, new_data.max_stones, new_data.num_stones_per_side,
         np.concatenate([new_data.thrown_counts(), previous.thrown_counts()[keep]]),
         _ROW_SELECTION,
+        np.concatenate([new_data.score_targets(), previous.score_targets()[keep]])
+        if new_data.score_probabilities is not None or previous.score_probabilities is not None
+        else None,
     )
 
 
@@ -903,6 +979,7 @@ def run_self_play(
             config.num_stones_per_side,
             previous.thrown_counts(),
             previous.row_selection,
+            previous.score_probabilities,
         )
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -960,7 +1037,11 @@ def run_self_play(
                     "both teams count in self-play."
                 ),
                 "label": (
-                    "Final net score for team 0, copied to selected after-throw states."
+                    "Weighted distribution of team-0 final net scores across final-throw "
+                    "release perturbations, copied to selected after-throw states."
+                ),
+                "replay_label_note": (
+                    "Older retained sampled-score rows remain one-hot targets."
                 ),
                 "retained_previous_row_probability": config.retention_probability(),
                 "earlier_halflife_final": config.earlier_halflife_final,

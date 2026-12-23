@@ -28,6 +28,16 @@
   </header>
   <main>
     <article class="entry">
+      <time datetime="2026-12-22">2026-12-22</time>
+      <h2>Weighted final-throw training targets</h2>
+      <p>Self-play training now simulates each final greedy release perturbation and uses the resulting weighted score distribution as the target. Earlier throws remain sampled, and saved rows retain both the distribution and its expected team-0 score.</p>
+      <figure>
+        <img src="assets/final_throw_distribution_2026-12-22.svg" alt="Illustrative final-score target with probabilities 20 percent at minus one, 50 percent at zero, and 30 percent at plus one">
+        <figcaption>Illustrative process example, not measured run data: outcome weights combine when releases produce the same score, and the expected score is +0.1 points. Actual distributions depend on the board and configured release perturbations.</figcaption>
+      </figure>
+      <p>Validation included tiny training and resume smoke tests with temporary artifacts; these are not performance runs.</p>
+    </article>
+    <article class="entry">
       <time datetime="2026-12-20">2026-12-20</time>
       <h2>Adaptive-replay run through checkpoint 50</h2>
       <p>The 2,000-game adaptive-replay run produced all 50 checkpoints. A separate 100-game evaluation of checkpoint 50 against safe greedy scored +0.04 points per game, with a paired 95% confidence interval of -0.197 to +0.277.</p>
