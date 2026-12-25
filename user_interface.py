@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from constants import (
     starting_release_point,
     center_of_target_house,
+    house_button_radius,
     ui_sim_index,
     demo_start_turn,
     SHEET_W_M,
@@ -164,7 +165,7 @@ def render_sheet(surface: pygame.Surface, state: SheetState, projection=None) ->
                     (1.83, (60, 100, 220)),
                     (1.22, (255, 255, 255)),
                     (0.61, (220, 80, 80)),
-                    (0.15, (255, 255, 255)),
+                    (house_button_radius, (255, 255, 255)),
                 ]:
                     pygame.draw.circle(
                         surface, colour, (tee_px, mid_y), int(radius_m * scale)

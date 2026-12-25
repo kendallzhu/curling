@@ -1,0 +1,151 @@
+{
+  "run_name": "self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun",
+  "seed": 0,
+  "config": {
+    "start_turn": 0,
+    "max_stones": 10,
+    "num_stones_per_side": 5,
+    "games_per_training_iteration": 800,
+    "num_iterations": 1,
+    "grid_size": [
+      20,
+      20
+    ],
+    "throw_candidates_per_board": 800,
+    "training_epochs_per_checkpoint": 10,
+    "batch_size": 100,
+    "robust_top_fraction": 0.05,
+    "safe_greedy_fraction": 0.3,
+    "plain_greedy_fraction": 0.1,
+    "physics_batch_cap_rows": null,
+    "physics_backend": "Numba fused float64",
+    "initial_dataset": null
+  },
+  "wall_seconds": 103.01901290599926,
+  "physics_simulations": 8974400,
+  "physics_calls": 30,
+  "physics_sims_per_second": 155952.84545867544,
+  "physics_calls_by_stage": {
+    "exact_candidates": {
+      "rows": 6400000,
+      "calls": 10,
+      "seconds": 30.553727783004433,
+      "sims_per_second": 209467.07535831394
+    },
+    "robustness": {
+      "rows": 2560000,
+      "calls": 10,
+      "seconds": 26.842270527999062,
+      "sims_per_second": 95371.96182154838
+    },
+    "selected_rollout": {
+      "rows": 14400,
+      "calls": 10,
+      "seconds": 0.14960128100938164,
+      "sims_per_second": 96255.86026296769
+    }
+  },
+  "physics_batch_sizes_by_stage": {
+    "exact_candidates": [
+      640000,
+      640000,
+      640000,
+      640000,
+      640000,
+      640000,
+      640000,
+      640000,
+      640000,
+      640000
+    ],
+    "robustness": [
+      256000,
+      256000,
+      256000,
+      256000,
+      256000,
+      256000,
+      256000,
+      256000,
+      256000,
+      256000
+    ],
+    "selected_rollout": [
+      800,
+      800,
+      800,
+      800,
+      800,
+      800,
+      800,
+      800,
+      800,
+      7200
+    ]
+  },
+  "timing_categories": {
+    "physics_backend_simulations": {
+      "seconds": 57.54559959201288,
+      "share_of_wall": 0.5585920304295765
+    },
+    "self_play_neural_network_inference": {
+      "seconds": 13.778435503001674,
+      "share_of_wall": 0.1337465300271703
+    },
+    "neural_network_weight_updates": {
+      "seconds": 0.33176563494998845,
+      "share_of_wall": 0.0032204311184063795
+    },
+    "rollout_candidate_and_feature_preparation": {
+      "seconds": 31.103361493984266,
+      "share_of_wall": 0.3019186518741433
+    },
+    "training_cross_entropy_evaluation": {
+      "seconds": 0.07129974999770639,
+      "share_of_wall": 0.0006921028263274524
+    },
+    "training_metric_inference": {
+      "seconds": 0.04873893200056045,
+      "share_of_wall": 0.0004731061832734971
+    },
+    "training_data_preparation_and_metric_bookkeeping": {
+      "seconds": 0.04167487305312534,
+      "share_of_wall": 0.00040453574420434407
+    },
+    "dataset_checkpoint_and_metadata_writes": {
+      "seconds": 0.09074455301015405,
+      "share_of_wall": 0.0008808524800461332
+    },
+    "previous_data_retention_and_assembly": {
+      "seconds": 0.0,
+      "share_of_wall": 0.0
+    },
+    "initial_model_loading": {
+      "seconds": 0.003045776000362821,
+      "share_of_wall": 2.9565183303998166e-05
+    },
+    "remaining_run_orchestration": {
+      "seconds": 0.004346797988546314,
+      "share_of_wall": 4.219413354807227e-05
+    }
+  },
+  "generation_seconds_by_iteration": [
+    102.42739658899882
+  ],
+  "training_seconds_by_iteration": [
+    0.49347919000138063
+  ],
+  "iterations": {
+    "1": {
+      "new_rows": 5760,
+      "training_rows": 5760,
+      "final_training_cross_entropy": 0.744277373989526
+    }
+  },
+  "warmup": {
+    "physics_simulations": 1,
+    "included_in_training_timing": false
+  },
+  "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+  "measurement_context": "The machine was quieter than during the first measurement, per user; residual load was not instrumented. This is a same-path rate, not a cache-only comparison."
+}

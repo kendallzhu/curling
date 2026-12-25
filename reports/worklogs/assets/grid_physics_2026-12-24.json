@@ -1,0 +1,38 @@
+{
+  "seed": 20261224,
+  "num_states": 32,
+  "num_stones_per_state_max": 10,
+  "num_grid_throws": 200,
+  "sim_rows": 6400,
+  "collision_rows_simulated": 3112,
+  "no_collision_rows_skipped": 3288,
+  "collision_row_fraction": 0.48625,
+  "missed_actual_collisions": 0,
+  "sheet_state_match_atol": 1e-12,
+  "max_position_delta_m": 4.973799150320701e-14,
+  "score_mismatches": 0,
+  "sheet_states_match": true,
+  "median_reference_seconds": 0.10534417500093696,
+  "median_optimized_seconds": 0.07036891200186801,
+  "median_speedup": 1.497027195732975,
+  "repeats": [
+    {
+      "repeat": 1,
+      "reference_seconds": 0.10631771299813408,
+      "optimized_seconds": 0.07366003100105445,
+      "speedup": 1.4433568864044075
+    },
+    {
+      "repeat": 2,
+      "reference_seconds": 0.10534417500093696,
+      "optimized_seconds": 0.07036891200186801,
+      "speedup": 1.497027195732975
+    },
+    {
+      "repeat": 3,
+      "reference_seconds": 0.10364750900043873,
+      "optimized_seconds": 0.06855827599792974,
+      "speedup": 1.5118161519051119
+    }
+  ]
+}

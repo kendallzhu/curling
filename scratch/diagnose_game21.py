@@ -14,7 +14,7 @@ while not (repo_root / "data_generation.py").exists():
     repo_root = repo_root.parent
 sys.path.insert(0, str(repo_root))
 
-import physics_numba as pn
+from deprecated import physics_numba as pn
 import state
 from tests.test_physics import _state_21_after_model_throws
 

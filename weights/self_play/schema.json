@@ -93,7 +93,7 @@
   },
   "category": "self_play",
   "checkpoint_files": "checkpoints/m_<index>.npz; optional checkpoints/final_model.npz",
-  "description": "Model checkpoints only. Training datasets and physics caches are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
+  "description": "Model checkpoints only. Training datasets are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
   "input_vector": {
     "padding_note": "Version 2 uses the original thrown count per row when boards are padded. Version 1 used the input SheetStates array width, including any upstream padding.",
     "representation": "Raw board features are concatenated in the segment order below, then normalized per column using feature_means and feature_stdevs saved in each checkpoint. If a standard deviation is zero, that feature is left unscaled.",

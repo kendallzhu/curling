@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import json
-import hashlib
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -27,134 +26,10 @@ from bot import (
     DEFAULT_THROW_PERTURBATIONS, RandomThrows, ThrowPerturbations,
     ThrowSearcher, ThrowsGridSearcher, perturb_throws, select_robust_throws,
 )
-from physics_cache import cached_physics as shared_cached_physics
 
 
 RandomSheetStates = Callable[..., state.SheetStates]
 DatasetProgressCallback = Callable[["SequentialDataset", int], None]
-
-
-def _batch_key(sheet: state.SheetStates, throw: state.Throws) -> str:
-    """Create an exact, shape-aware key for one vectorized request."""
-    digest = hashlib.sha256(b"sheet-boundary-v1")
-    for values in (
-        sheet.first_team, sheet.x, sheet.y, sheet.velocities.v,
-        sheet.velocities.theta, sheet.rotation_directions,
-        throw.angle_deg, throw.speed, throw.turn, throw.y_val, throw.team,
-    ):
-        array = np.asarray(values)
-        digest.update(str(array.dtype).encode())
-        digest.update(repr(array.shape).encode())
-        digest.update(np.ascontiguousarray(array).tobytes())
-    return digest.hexdigest()
-
-
-class PhysicsCache:
-    """Persistent whole-batch cache for vectorized physics calls."""
-
-    def __init__(self, path: str | Path):
-        self.path = Path(path)
-        self.path.mkdir(parents=True, exist_ok=True)
-        self.hits = 0
-        self.misses = 0
-        self.physics_simulations = 0
-
-    def clear_stats(self) -> None:
-        self.hits = self.misses = self.physics_simulations = 0
-
-    def stats(self) -> dict[str, float | int]:
-        queries = self.hits + self.misses
-        return {
-            "hits": self.hits,
-            "misses": self.misses,
-            "physics_simulations": self.physics_simulations,
-            "hit_rate": self.hits / queries if queries else 0.0,
-        }
-
-    def _path_for(self, key: str) -> Path:
-        return self.path / f"{key}.npz"
-
-    def get(self, key: str):
-        cache_path = self._path_for(key)
-        if not cache_path.exists():
-            return None
-        with np.load(cache_path) as values:
-            return state.SheetStates(
-                first_team=np.array(values["first_team"], copy=True),
-                x=np.array(values["x"], copy=True),
-                y=np.array(values["y"], copy=True),
-                velocities=state.Velocities(
-                    v=np.array(values["velocity_v"], copy=True),
-                    theta=np.array(values["velocity_theta"], copy=True),
-                ),
-                rotation_directions=np.array(values["rotation_directions"], copy=True),
-            )
-
-    def put(self, key: str, value: state.SheetStates) -> None:
-        destination = self._path_for(key)
-        temporary = self.path / f".{key}.tmp.npz"
-        np.savez_compressed(
-            temporary,
-            first_team=value.first_team,
-            x=value.x,
-            y=value.y,
-            velocity_v=value.velocities.v,
-            velocity_theta=value.velocities.theta,
-            rotation_directions=value.rotation_directions,
-        )
-        temporary.replace(destination)
-
-
-def _default_cache_path() -> Path:
-    return Path(".sequential_training_physics_cache")
-
-
-GLOBAL_PHYSICS_CACHE = PhysicsCache(_default_cache_path())
-
-
-class CachedPhysics:
-    """Physics facade with the same vectorized interface plus cache lookup."""
-
-    def __init__(self, backend=physics, cache: PhysicsCache = GLOBAL_PHYSICS_CACHE):
-        self.backend = backend
-        self.cache = cache
-
-    def run_until_stopping(
-        self, *, sheet_states: state.SheetStates, throws: state.Throws | None = None
-    ) -> state.SheetStates:
-        if throws is None:
-            # Retain compatibility for callers that already added the stone.
-            base_states = sheet_states
-            throws = state.Throws(
-                angle_deg=np.zeros(len(sheet_states.x)),
-                speed=np.zeros(len(sheet_states.x)),
-                turn=np.zeros(len(sheet_states.x), dtype=int),
-                team=np.zeros(len(sheet_states.x), dtype=int),
-            )
-        else:
-            base_states = sheet_states
-            sheet_states = state.add_stones_from_throws(sheet_states, throws)
-
-        count = sheet_states.x.shape[0]
-        if count == 0:
-            return self.backend.run_until_stopping(sheet_states=sheet_states)
-        key = _batch_key(base_states, throws)
-        cached = self.cache.get(key)
-        if cached is not None:
-            self.cache.hits += 1
-            return cached
-        self.cache.misses += 1
-        result = self.backend.run_until_stopping(sheet_states=sheet_states)
-        self.cache.physics_simulations += count
-        self.cache.put(key, result)
-        return result
-
-    def run_to_next_collision_or_stop(self, *, sheet_states: state.SheetStates):
-        """Expose the other physics-facade operation for drop-in use."""
-        return self.backend.run_to_next_collision_or_stop(sheet_states=sheet_states)
-
-
-cached_physics = shared_cached_physics
 
 
 def _legacy_random_sheet_states(
@@ -764,7 +639,9 @@ def policy_summary(comparison: PolicyComparison) -> dict[str, float]:
 
 
 def _candidate_results(sheet_states, throws, tiled_states):
-    return cached_physics.run_until_stopping(sheet_states=tiled_states, throws=throws)
+    return physics.run_until_stopping(
+        sheet_states=state.add_stones_from_throws(tiled_states, throws)
+    )
 
 
 def _choose_throw(sheet_states, team, searcher, scorer, perturbations, top_fraction):
@@ -842,7 +719,9 @@ def rollout_to_terminal(sheet_states, models: Mapping[int, tuple[object, dataset
             model, normalizer = models[n + 1]
             throws = choose_model_throws(current, model, normalizer, max_stones, searcher, team, perturbations, top_fraction)
         throws = perturb_throws(throws, perturbations, rng)
-        current = cached_physics.run_until_stopping(sheet_states=current, throws=throws)
+        current = physics.run_until_stopping(
+            sheet_states=state.add_stones_from_throws(current, throws)
+        )
     return current, scoring.get_net_score_for_team(current, 0)
 
 
@@ -1002,11 +881,15 @@ def compare_policies(
     model_throw = perturb_throws(model_throw, perturbations, rng)
     greedy_throw = perturb_throws(greedy_throw, perturbations, rng)
     _, model_scores = rollout_to_terminal(
-        cached_physics.run_until_stopping(sheet_states=sheet_states, throws=model_throw),
+        physics.run_until_stopping(
+            sheet_states=state.add_stones_from_throws(sheet_states, model_throw)
+        ),
         models, max_stones, searcher, perturbations, robust_top_fraction, rng
     )
     _, greedy_scores = rollout_to_terminal(
-        cached_physics.run_until_stopping(sheet_states=sheet_states, throws=greedy_throw),
+        physics.run_until_stopping(
+            sheet_states=state.add_stones_from_throws(sheet_states, greedy_throw)
+        ),
         models, max_stones, searcher, perturbations, robust_top_fraction, rng
     )
     return PolicyComparison(sheet_states, model_scores, greedy_scores, model_throw, greedy_throw)

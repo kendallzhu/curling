@@ -15,7 +15,8 @@ In VS Code, select `venv/bin/python` as the Python interpreter and notebook kern
 
 ```bash
 venv/bin/python demo.py
-venv/bin/python -m pytest -q
+scripts/test_core.sh
+scripts/test_all.sh  # optional: complete suite, including throw-geometry analysis
 ```
 
 The demo opens in a resizable window. Board changes appear immediately while

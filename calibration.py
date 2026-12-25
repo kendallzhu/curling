@@ -128,7 +128,7 @@ def generate_throw_number_evaluation_data(
     """
     import bot
     import curling_nn
-    import physics_cache
+    import physics
     import scoring
     import self_play_training
     import sequential_training
@@ -213,7 +213,7 @@ def generate_throw_number_evaluation_data(
             turn=np.tile(selected_throws.turn, num_outcomes),
             team=np.tile(selected_throws.team, num_outcomes),
         )
-        outcome_states = physics_cache.cached_physics.run_until_stopping(
+        outcome_states = physics.run_until_stopping(
             sheet_states=state.add_stones_from_throws(outcome_states, outcome_throws)
         )
         if outcome_states.x.shape[1] >= max_stones:
@@ -226,7 +226,7 @@ def generate_throw_number_evaluation_data(
             np.transpose(raw_outcomes, (1, 0, 2)), perturbation_weights
         )
         actual_throws = bot.perturb_throws(selected_throws, rng=rng)
-        current_states = physics_cache.cached_physics.run_until_stopping(
+        current_states = physics.run_until_stopping(
             sheet_states=state.add_stones_from_throws(current_states, actual_throws)
         )
 
@@ -252,7 +252,7 @@ def generate_throw_number_evaluation_data(
     final_team = int(current_states.next_team_to_play()[0])
     final_throws = final_policy(current_states, final_team)
     final_throws = bot.perturb_throws(final_throws, rng=rng)
-    final_states = physics_cache.cached_physics.run_until_stopping(
+    final_states = physics.run_until_stopping(
         sheet_states=state.add_stones_from_throws(current_states, final_throws)
     )
 

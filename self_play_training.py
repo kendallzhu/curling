@@ -273,9 +273,10 @@ def _rollout_until_final_throw(
         team = int(current.next_team_to_play()[0])
         policy = (team0_policy, team1_policy)[team]
         throws = policy(current, team)
-        current = seq.cached_physics.run_until_stopping(
-            sheet_states=current,
-            throws=perturb_throws(throws, config.perturbations, rng),
+        current = physics.run_until_stopping(
+            sheet_states=state.add_stones_from_throws(
+                current, perturb_throws(throws, config.perturbations, rng)
+            ),
         )
     visited.append(current)
     team = int(current.next_team_to_play()[0])
@@ -294,9 +295,10 @@ def rollout_games(
     visited, current, throws = _rollout_until_final_throw(
         start_states, team0_policy, team1_policy, config=config, rng=rng
     )
-    current = seq.cached_physics.run_until_stopping(
-        sheet_states=current,
-        throws=perturb_throws(throws, config.perturbations, rng),
+    current = physics.run_until_stopping(
+        sheet_states=state.add_stones_from_throws(
+            current, perturb_throws(throws, config.perturbations, rng)
+        ),
     )
     return visited, current
 

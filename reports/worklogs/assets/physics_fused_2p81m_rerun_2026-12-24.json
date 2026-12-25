@@ -1,0 +1,83 @@
+{
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "production_physics_batch_cap_rows": 96000,
+    "fused_batch_cap_rows": {
+      "96k": 96000,
+      "128k": 128000,
+      "uncapped": 1000000
+    },
+    "state_capture_for_timing": false,
+    "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+    "numba_warmup_simulations_per_backend": 1,
+    "expected_simulations": 2818000
+  },
+  "production_compaction": {
+    "calls": 50,
+    "simulations": 2818000,
+    "max_batch_rows": 96000,
+    "physics_seconds": 67.51039842300088,
+    "checkpoint_seconds": 75.8029772489972,
+    "sims_per_second": 41741.71780683646
+  },
+  "fused_kernel_by_batch_cap": {
+    "96k": {
+      "calls": 50,
+      "simulations": 2818000,
+      "max_batch_rows": 96000,
+      "physics_seconds": 17.319346801999927,
+      "checkpoint_seconds": 25.546008290999453,
+      "sims_per_second": 162708.2148198912
+    },
+    "128k": {
+      "calls": 40,
+      "simulations": 2818000,
+      "max_batch_rows": 128000,
+      "physics_seconds": 17.285298019996844,
+      "checkpoint_seconds": 25.57252619599967,
+      "sims_per_second": 163028.71936254384
+    },
+    "uncapped": {
+      "calls": 30,
+      "simulations": 2818000,
+      "max_batch_rows": 200000,
+      "physics_seconds": 17.53731841100307,
+      "checkpoint_seconds": 25.809575689003395,
+      "sims_per_second": 160685.91183427232
+    }
+  },
+  "fused_speedup_vs_production": {
+    "96k": 3.8979760146153555,
+    "128k": 3.905654293313319,
+    "uncapped": 3.84952800883425
+  },
+  "fused_physics_time_reduction_vs_production": {
+    "96k": 0.7434566051072333,
+    "128k": 0.7439609538120024,
+    "uncapped": 0.7402278934702882
+  },
+  "training_artifacts_exactly_equal_vs_production": {
+    "96k": true,
+    "128k": true,
+    "uncapped": true
+  },
+  "full_state_replay": {
+    "calls_compared": 50,
+    "simulations_compared": 2818000,
+    "stone_centers_compared": 15535000,
+    "max_abs_center_coordinate_error_m": 0.0,
+    "max_center_distance_error_m": 0.0,
+    "center_coordinates_exceeding_1e_6_m": 0,
+    "velocities_exact": true,
+    "theta_exact": true,
+    "first_team_exact": true,
+    "rotation_directions_exact": true
+  }
+}

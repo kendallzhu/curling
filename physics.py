@@ -1,4 +1,4 @@
-import physics_numba
+from deprecated import physics_numba
 import physics_numba_fused
 from scratch import physics_numpy
 

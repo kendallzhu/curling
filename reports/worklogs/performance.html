@@ -30,6 +30,148 @@
   </header>
   <main>
     <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Two-minute self-play rerun with collision-aware grid physics</h2>
+      <p>The optimized rerun processed 22.436 million physics rows in 206.0 seconds, down from 267.1 seconds on the same configuration (22.8% less wall time). Physics time fell from 188.7 to 138.4 seconds, throughput rose from 118.9k to 162.1k simulations per second, and both iterations produced identical row counts and training cross-entropies.</p>
+      <figure>
+        <img src="assets/self_play_two_minute_grid_optimization_2026-12-24.png" alt="Before and after comparison of total and physics time and per-stage throughput for the two-minute self-play profile">
+        <figcaption>Before run <code>self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun</code>; optimized run <code>self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_grid_optimized</code>. Both used seed 0, 1,000 games per iteration, two iterations, a 20×20 grid, and 22,436,000 physics rows in 60 calls. Axes: elapsed time (seconds) and physics throughput (thousand simulations per second). Each iteration had identical new/training row counts and final training cross-entropy across runs; machine load was not independently measured. Run data: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun.json">before JSON</a> and <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_grid_optimized.json">optimized JSON</a>; timing comparison: <a href="assets/self_play_two_minute_grid_optimization_2026-12-24.csv">CSV</a>; physics stages: <a href="assets/self_play_two_minute_grid_optimization_2026-12-24_physics_stages.csv">CSV</a>; reproduction: <a href="../../scratch/rerun_two_minute_profile_grid_optimized.py">scratch/rerun_two_minute_profile_grid_optimized.py</a> and <a href="../../scratch/compare_two_minute_grid_optimization.py">scratch/compare_two_minute_grid_optimization.py</a>.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Collision-aware 20×20 grid physics</h2>
+      <p>The 20×20 grid benchmark evaluated 25,600 throw-and-sheet rows across 32 fixed sheets with up to 10 stones, skipping 12,981 no-collision rows. Median time fell from 0.441 seconds to 0.301 seconds (1.50×), with no score mismatches and a maximum position delta of 5.7×10⁻¹⁴ m.</p>
+      <figure>
+        <img src="assets/grid_physics_20x20_2026-12-24.png" alt="Median wall-clock time for original full-batch and collision-aware 20 by 20 grid physics evaluation">
+        <figcaption>Axes: evaluation method (categories) and median wall-clock time (seconds). Benchmark <code>grid_physics_20x20_2026-12-24</code>; seed 20261224; 32 synthetic fixed sheets; up to 10 stationary stones per sheet; 800 throws; three timed repeats. Scores matched exactly, floating-point state fields differed by at most 1e-12 in their respective SI units, and no moved resting stones were omitted from collision simulation. Source data: <a href="assets/grid_physics_20x20_2026-12-24.json">JSON</a> and <a href="assets/grid_physics_20x20_2026-12-24.csv">CSV</a>; reproduction: <a href="../../scratch/benchmark_grid_physics.py">scratch/benchmark_grid_physics.py</a>.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Pre-optimization rerun of two-minute self-play profile</h2>
+      <p>The 1,000-games-per-iteration, two-iteration run completed in 267.1 seconds, compared with 141.7 seconds historically. It processed 22.436 million physics simulations in 60 calls at 118.9k sims/s, versus 22.420 million at 286.2k sims/s in the Dec 20 profile.</p>
+      <figure>
+        <img src="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun_comparison.png" alt="Historical and current pipeline timings and per-stage physics throughput for the 20 by 20 self-play profile">
+        <figcaption>Current run <code>self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun</code>; seed 0; two iterations of 1,000 games; 20×20 throw grid; uncapped fused float64 batches. The historical feature-v1 starter is incompatible with current code, so the rerun used the compatible v2 checkpoint; the workload grew by 16,000 simulation rows (0.07%) after final-throw target changes. One warm-up simulation was excluded from timings. Machine load was not independently measured, so this comparison does not identify the reason for the rate difference. Axes show elapsed time in seconds and physics throughput in simulations per second. Run details: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun.json">JSON</a>; <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20.json">historical profile JSON</a>; timing categories: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun_timings.csv">CSV</a>; throughput comparison: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun_throughput_comparison.csv">CSV</a>; individual physics calls: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_rerun_physics_calls.csv">CSV</a>; reproduction: <a href="../../scratch/profile_two_minute_self_play_20x20_2026_12_24.py">scratch/profile_two_minute_self_play_20x20_2026_12_24.py</a>.</figcaption>
+      </figure>
+      <table class="sim-counts">
+        <thead><tr><th>Measure</th><th>Historical · Dec 20</th><th>Rerun · Dec 24</th></tr></thead>
+        <tbody>
+          <tr><td>Total run time</td><td>141.7 s</td><td>267.1 s</td></tr>
+          <tr><td>Physics backend time</td><td>78.3 s</td><td>188.7 s</td></tr>
+          <tr><td>Physics throughput</td><td>286.2k sims/s</td><td>118.9k sims/s</td></tr>
+          <tr><td>Exact candidates</td><td>323.2k sims/s</td><td>149.6k sims/s</td></tr>
+          <tr><td>Robustness perturbations</td><td>223.2k sims/s</td><td>78.9k sims/s</td></tr>
+          <tr><td>Selected rollout</td><td>126.0k sims/s</td><td>51.7k sims/s</td></tr>
+        </tbody>
+      </table>
+      <p>The physics rate is 58.5% below the historical result; exact candidate and robustness rates are 53.7% and 64.6% lower, respectively. The small change in simulation count cannot account for this gap, and the profile did not measure machine load.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Current collision-count distribution versus historical profile</h2>
+      <p>The historical training profile recorded 1,686,000 simulations, with 82.69% collision-free; the current 1,000-state run recorded 2,818,000 simulations, with 73.68% collision-free. The largest shift is into exactly one collision-bearing simulation loop step, rising from 12.82% to 21.55%; the mean rose from 0.232 to 0.319 such steps per simulation.</p>
+      <figure>
+        <img src="assets/physics_collision_distribution_1000states_2026-12-24_comparison.png" alt="Historical and current training distributions for collision-bearing simulation loop steps per simulation">
+        <figcaption>Historical source: seed 0, 200 states at each of three checkpoints, using the historical starter; current run <code>physics_collision_distribution_1000states_2026-12-24</code>: seed 42, 1,000 states, one checkpoint, current v2 starter. Both profiles count each simulation loop step that reports a collision once; event capture adds timing overhead. Different seeds, model checkpoints, and training changes mean this records a distribution shift across these runs, not its cause. Histogram: <a href="assets/physics_collision_distribution_1000states_2026-12-24_comparison.csv">CSV</a>; run and sample details: <a href="assets/physics_collision_distribution_1000states_2026-12-24.json">JSON</a>; reproduction: <a href="../../scratch/profile_current_collision_distribution_2026_12_24.py">scratch/profile_current_collision_distribution_2026_12_24.py</a>; historical histogram: <a href="assets/physics_simulation_profile_2026-12-20_distributions.csv">CSV</a>.</figcaption>
+      </figure>
+      <table class="sim-counts">
+        <thead><tr><th>Collision-bearing steps per simulation</th><th>Historical fraction</th><th>Current fraction</th></tr></thead>
+        <tbody>
+          <tr><td>0</td><td>82.69%</td><td>73.68%</td></tr>
+          <tr><td>1</td><td>12.82%</td><td>21.55%</td></tr>
+          <tr><td>2</td><td>3.38%</td><td>4.12%</td></tr>
+          <tr><td>3 or more</td><td>1.10%</td><td>0.66%</td></tr>
+        </tbody>
+      </table>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>2.81m-simulation fused-kernel benchmark rerun</h2>
+      <p>The v2 rerun processed 2,818,000 simulations with production and each fused batch setting. Fused throughput measured 160.7–163.0k sims/s, versus 356.6–365.7k in the historical run; training artifacts and captured physics outputs matched across backends.</p>
+      <figure>
+        <img src="assets/physics_fused_2p81m_rerun_2026-12-24_comparison.png" alt="Historical and rerun physics throughput for production 96k and fused 96k, 128k, and uncapped batches">
+        <figcaption>Run <code>physics_fused_2p81m_rerun_2026-12-24</code>; seed 42; 1,000 states; one checkpoint; 10×10 grid; 10 training epochs. One warm-up simulation per backend was excluded. The current v2 starter was required because the historical v1 checkpoint is rejected by current code; it produced 2.818m rows versus 2.810m historically. Machine load was not recorded. Both runs documented bypassing the disk cache, so this comparison does not implicate cache removal. Full result: <a href="assets/physics_fused_2p81m_rerun_2026-12-24.json">JSON</a>; historical/current rate comparison: <a href="assets/physics_fused_2p81m_rerun_2026-12-24_comparison.csv">CSV</a>; current rates: <a href="assets/physics_fused_2p81m_rerun_2026-12-24.csv">CSV</a>; rerun script: <a href="../../scratch/tune_fused_kernel_worklog_improvements.py">scratch/tune_fused_kernel_worklog_improvements.py</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Backend / cap</th><th>Historical (sims/s)</th><th>Rerun (sims/s)</th><th>Change</th></tr></thead>
+        <tbody>
+          <tr><td>Production / 96k</td><td>67,258</td><td>41,742</td><td>−37.9%</td></tr>
+          <tr><td>Fused / 96k</td><td>365,730</td><td>162,708</td><td>−55.5%</td></tr>
+          <tr><td>Fused / 128k</td><td>356,631</td><td>163,029</td><td>−54.3%</td></tr>
+          <tr><td>Fused / uncapped</td><td>364,150</td><td>160,686</td><td>−55.9%</td></tr>
+        </tbody>
+      </table>
+      <p>The fused kernel source is unchanged since its 2026-12-20 commit, and current fused rates are nearly identical across the three caps. The common production and fused slowdown, different starter-model format, and unmeasured machine load leave the rate gap unexplained; the benchmark does not show that cache removal caused it.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Matched-settings self-play profile after cache removal</h2>
+      <p>This two-iteration, 1,000-game-per-iteration run used seed 0, a 20×20 grid, and uncapped physics batching. It simulated 22,436,000 rows in 60 calls at 156.9k simulations per second, with 143.03 seconds in the physics backend.</p>
+      <figure>
+        <img src="assets/self_play_physics_cache_removal_comparable_1000x2_2026-12-24_throughput.png" alt="Physics simulations per second for exact candidates, robustness, selected rollout, and overall in the matched-settings self-play run">
+        <figcaption>Run <code>self_play_physics_cache_removal_comparable_1000x2_2026-12-24</code>; seed 0; 1,000 games per iteration; two iterations; 20×20 grid; uncapped batches. Axes: self-play stage and physics simulations per second. One warm-up simulation was excluded. Current code used the compatible v2 starter checkpoint <code>2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz</code>; the historical profile used a feature-v1 checkpoint that current code rejects. The earlier profile documented that its training path bypassed disk caching, so this is not a cache-on versus cache-off comparison. Machine load was not instrumented. Full profile: <a href="assets/self_play_physics_cache_removal_comparable_1000x2_2026-12-24.json">JSON</a>; stage totals: <a href="assets/self_play_physics_cache_removal_comparable_1000x2_2026-12-24_throughput.csv">CSV</a>; individual calls: <a href="assets/self_play_physics_cache_removal_comparable_1000x2_2026-12-24_physics_calls.csv">CSV</a>; reproduction: <a href="../../scratch/profile_one_minute_self_play_2026_12_24.py">scratch/profile_one_minute_self_play_2026_12_24.py</a>; historical profile: <a href="assets/self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20.json">JSON</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Physics stage</th><th>Calls</th><th>Simulations</th><th>Physics time (s)</th><th>Throughput (sims/s)</th></tr></thead>
+        <tbody>
+          <tr><td>Exact candidate scoring</td><td>20</td><td>16,000,000</td><td>79.99</td><td>200,016</td></tr>
+          <tr><td>Robustness perturbations</td><td>20</td><td>6,400,000</td><td>62.51</td><td>102,391</td></tr>
+          <tr><td>Selected rollout</td><td>20</td><td>36,000</td><td>0.53</td><td>68,354</td></tr>
+          <tr><th>Overall</th><th>60</th><th>22,436,000</th><th>143.03</th><th>156,867</th></tr>
+        </tbody>
+      </table>
+      <p>The rate is lower than the historical 286.2k sims/s profile, but that alone does not implicate cache removal: the earlier profile stated that its training calls bypassed the disk cache. The starter model changed because the old feature-v1 checkpoint cannot load under the current feature-v2 API, and machine load was not recorded for either run.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Quieter rerun of the short self-play profile</h2>
+      <p>Repeating the same one-iteration, 800-game run processed 8,974,400 physics rows in 30 calls and took 103.0 seconds. Physics ran for 57.55 seconds, measuring 156.0k simulations per second overall.</p>
+      <figure>
+        <img src="assets/self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun_throughput.png" alt="Physics throughput during the quieter 800-game self-play run, split across exact candidates, robustness, selected rollout, and overall">
+        <figcaption>Run <code>self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun</code>; seed 0; same 800-game, one-iteration, 20×20-grid configuration and v2 initial checkpoint as the earlier profile. Axes: self-play stage and physics simulations per second. One warm-up simulation was excluded. The machine was quieter than during the first measurement, per user; residual load was not instrumented. Both runs use the direct physics path, so this rerun does not isolate cache effects. Full profile: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun.json">JSON</a>; per-stage totals: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun_throughput.csv">CSV</a>; individual calls: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24_quieter_rerun_physics_calls.csv">CSV</a>; reproduction: <a href="../../scratch/profile_one_minute_self_play_2026_12_24.py">scratch/profile_one_minute_self_play_2026_12_24.py</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Physics stage</th><th>Calls</th><th>Simulations</th><th>Physics time (s)</th><th>Throughput (sims/s)</th></tr></thead>
+        <tbody>
+          <tr><td>Exact candidate scoring</td><td>10</td><td>6,400,000</td><td>30.55</td><td>209,467</td></tr>
+          <tr><td>Robustness perturbations</td><td>10</td><td>2,560,000</td><td>26.84</td><td>95,372</td></tr>
+          <tr><td>Selected rollout</td><td>10</td><td>14,400</td><td>0.15</td><td>96,256</td></tr>
+          <tr><th>Overall</th><th>30</th><th>8,974,400</th><th>57.55</th><th>155,953</th></tr>
+        </tbody>
+      </table>
+      <p>Overall physics throughput rose from 112.9k to 156.0k simulations per second as the machine became quieter. Since background load differed between runs, the change describes runtime conditions rather than a controlled code or cache comparison.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Short self-play throughput profile after cache removal</h2>
+      <p>The one-iteration, 800-game run on a 20×20 grid took 122.1 seconds and simulated 8,974,400 physics rows in 30 calls. The physics backend ran for 79.5 seconds, for an overall measured rate of 112.9k simulations per second.</p>
+      <figure>
+        <img src="assets/self_play_physics_direct_800games_1iter_2026-12-24_throughput.png" alt="Physics throughput during an 800-game self-play training run, split across exact candidates, robustness, selected rollout, and overall">
+        <figcaption>Run <code>self_play_physics_direct_800games_1iter_2026-12-24</code>; seed 0; 800 games; one iteration; 20×20 grid; 800 candidates per board; v2 checkpoint <code>2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz</code>. Axes: self-play stage and physics simulations per second. One warm-up simulation was excluded. Additional concurrent machine work was running during this measurement, so these rates describe observed under-load throughput and do not isolate the effect of cache removal. Full profile: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24.json">JSON</a>; per-stage totals: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24_throughput.csv">CSV</a>; individual calls: <a href="assets/self_play_physics_direct_800games_1iter_2026-12-24_physics_calls.csv">CSV</a>; reproduction: <a href="../../scratch/profile_one_minute_self_play_2026_12_24.py">scratch/profile_one_minute_self_play_2026_12_24.py</a>.</figcaption>
+      </figure>
+      <table>
+        <thead><tr><th>Physics stage</th><th>Calls</th><th>Simulations</th><th>Physics time (s)</th><th>Throughput (sims/s)</th></tr></thead>
+        <tbody>
+          <tr><td>Exact candidate scoring</td><td>10</td><td>6,400,000</td><td>43.35</td><td>147,624</td></tr>
+          <tr><td>Robustness perturbations</td><td>10</td><td>2,560,000</td><td>35.87</td><td>71,366</td></tr>
+          <tr><td>Selected rollout</td><td>10</td><td>14,400</td><td>0.27</td><td>53,431</td></tr>
+          <tr><th>Overall</th><th>30</th><th>8,974,400</th><th>79.49</th><th>112,894</th></tr>
+        </tbody>
+      </table>
+      <p>The planned one-minute profile completed its full checkpoint in 122.1 seconds on a machine with other concurrent work, as reported during the run. The stage rates are measured physics-backend time divided by processed simulation rows; they should not be read as a controlled comparison with the earlier 286.2k sims/s profile.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Self-play physics calls bypass persistent caching</h2>
+      <p>Self-play, sequential training, and evaluation now send thrown states directly to the physics facade. Persistent cache hashing, lookup, and disk writes are removed from these runtime paths.</p>
+      <figure>
+        <img src="assets/self_play_physics_cache_removal_2026-12-24.svg" alt="Former self-play physics path passed through a cache wrapper before the physics facade; the updated path adds the stone and calls the facade directly">
+        <figcaption>Process diagram from the former and current call paths in <code>self_play_training.py</code>, <code>sequential_training.py</code>, and <code>physics.py</code>. Horizontal axis: execution step (steps); vertical axis: call-path depth (module layers). The diagram illustrates code flow and makes no performance estimate.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
       <time datetime="2026-12-20">2026-12-20</time>
       <h2>Two-minute self-play profile with a 20×20 throw grid</h2>
       <p>A two-iteration, 1,000-game-per-iteration self-play profile on a 20×20 throw grid completed in 141.7 seconds using the uncapped fused float64 backend. It ran 22.42 million physics simulations in 60 calls at 286.2k sims/s overall; physics took 78.3 seconds (55.3%), and rollout/candidate/feature preparation took 45.7 seconds (32.3%).</p>

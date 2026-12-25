@@ -2,11 +2,15 @@
 
   Before working on this repository, read `CLAUDE.md` and follow its project guidance.
 
-  Run tests with:
+  Run the core training-pipeline tests with:
 
   ```bash
-  pytest -q
+  scripts/test_core.sh
   ```
+
+  The core script includes evaluation and demo-facing tests, including slow cases in those areas.
+  The complete suite, including exploratory throw-geometry tests, is available with
+  `scripts/test_all.sh`. See `tests/README.md` for the suite boundaries.
 
   Use the project virtualenv for all Python commands: `venv/bin/python`.
 
@@ -42,12 +46,18 @@
 Keep cumulative worklogs in reverse chronological order, with the newest entry at the top. When
 entries share a date, place the most recently added entry before older entries from that date.
 
-## Self-play training worklog
+## Worklogs
 
-After every self-play training run and every change to the training process, update the single
-cumulative worklog at `reports/worklogs/self_play_training.html` before finishing the task. Add a
-dated entry rather than creating a separate worklog file for that date. Each entry must begin with
-a concise, exactly two-sentence summary and include an informative plot that shows the run's
-results or illustrates the process change. Put plot assets under `reports/worklogs/assets/`, label
-axes and units, and identify the run or data source; mark estimates clearly when exact data is not
-available. Keep the HTML worklog readable in Chromium.
+Keep performance-only benchmarks, profiling, and changes that only reduce runtime in the
+cumulative worklog at `reports/worklogs/performance.html`. Do not duplicate these entries in the
+self-play training worklog. Put shared plot assets under `reports/worklogs/assets/` and link them
+from the relevant worklog.
+
+Use `reports/worklogs/self_play_training.html` for experiments about training or modeling behavior
+and changes that affect training data, targets, or model results. Performance-only profiles belong
+only in the performance worklog, even when they run self-play code or record training metrics for
+parity checks. Add dated self-play entries at the top rather than creating a separate worklog file
+for that date. Each entry must begin with a concise, exactly two-sentence summary and include an
+informative plot of the results or behavior change. Label plot axes and units, identify the run or
+data source, mark estimates clearly when exact data is not available, and keep the HTML readable in
+Chromium.

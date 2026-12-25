@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import physics
-import physics_numba
+from deprecated import physics_numba
 import self_play_training
 
 

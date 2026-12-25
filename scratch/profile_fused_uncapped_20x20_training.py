@@ -42,7 +42,10 @@ def _patch_timer(module, name, category, totals):
     return original
 
 
-def run_profile(*, config, artifact_dir, weights_dir, seed, notebook_parameters):
+def run_profile(
+    *, config, artifact_dir, weights_dir, seed, notebook_parameters,
+    initial_model_path=INITIAL_MODEL,
+):
     if physics.run_until_stopping is not physics_numba_fused.run_until_stopping:
         raise AssertionError("production physics facade is not using the fused backend")
     if self_play_training._SELF_PLAY_PHYSICS_BATCH_ROWS is not None:
@@ -184,7 +187,7 @@ def run_profile(*, config, artifact_dir, weights_dir, seed, notebook_parameters)
         results = self_play_training.run_self_play(
             config=config,
             artifact_dir=artifact_dir,
-            initial_model_path=INITIAL_MODEL,
+            initial_model_path=initial_model_path,
             initial_dataset_path=None,
             seed=seed,
             weights_dir=weights_dir,
@@ -219,7 +222,6 @@ def run_profile(*, config, artifact_dir, weights_dir, seed, notebook_parameters)
         "physics_backend_simulations": totals["physics_backend"],
         "self_play_neural_network_inference": totals["self_play_inference"],
         "neural_network_weight_updates": totals["weight_updates"],
-        "physics_cache_hashing_and_io": 0.0,
         "rollout_candidate_and_feature_preparation": generation_prep,
         "training_cross_entropy_evaluation": totals["cross_entropy_evaluation"],
         "training_metric_inference": totals["training_metric_inference"],
@@ -281,9 +283,6 @@ def run_profile(*, config, artifact_dir, weights_dir, seed, notebook_parameters)
             }
             for index, record in results.items()
         },
-        "training_cache_hits": 0,
-        "training_cache_misses": 0,
-        "training_cache_note": "Self-play calls the physics facade directly; disk physics caching is bypassed.",
     }
     return result, call_records
 

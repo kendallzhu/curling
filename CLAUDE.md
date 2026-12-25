@@ -6,7 +6,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 - Preserve unrelated user changes.
 - Keep the vectorized batch layout: `SheetStates` arrays are shaped `(num_sims, num_stones)`.
-- Run `pytest -q` after code changes.
+- Run `scripts/test_core.sh` after code changes. Use `scripts/test_all.sh` for the complete suite.
 - Scratch experiments and old reference notebooks belong under `scratch/`.
 
 ## Architecture and files
@@ -15,8 +15,9 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 - `state.py` – Vectorized data structures: `SheetStates`, `SheetState`, `StoneState`, `Throws`, `Throw`, and `Velocities`. Core operations include `empty_board`, `tile_sheet_states`, `take_sheet_states`, `add_new_stone(s)`, `add_stones_from_throws`, and `concat`.
 - `constants.py` – Sheet geometry, physical constants, throw bounds, turn options, and default paths under `weights/` and `datasets/`.
-- `physics.py` – Backend facade. The default stopping and next-event backends are `physics_numba_fused` (float64); event-capture calls remain on `physics_numba`. The pure-NumPy reference backend is `scratch.physics_numpy` and is exposed as `run_until_stopping_np` and `run_to_next_collision_or_stop_np`.
-- `physics_numba.py` – Numba collision and motion simulation: `run_to_next_collision_or_stop`, `run_until_stopping`, `apply_collision`, and overlap separation.
+- `physics.py` – Backend facade. Stopping and ordinary next-event calls use `physics_numba_fused` (float64). Collision-event capture still uses `deprecated.physics_numba` because the trajectory views need event indices. The pure-NumPy reference backend is `scratch.physics_numpy` and is exposed as `run_until_stopping_np` and `run_to_next_collision_or_stop_np`.
+- `physics_numba_fused.py` – Production fused Numba collision and motion simulation.
+- `deprecated/physics_numba.py` and `deprecated/physics_numba_optimized.py` – Retired non-fused backends. The first remains imported only for collision-event capture; use the fused facade for standard physics.
 - `scratch/physics_numpy.py` – Slower readable reference implementation; not part of the main runtime path.
 - `scoring.py` – Actual curling scoring: `get_score` and `get_net_score_for_team`.
 
@@ -63,12 +64,10 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 ### Tests and benchmarking
 
-- `tests/test_bot.py` – Throw sampling behavior.
-- `tests/test_data_generation.py` – Random-state generation.
-- `tests/test_curling_nn.py` – Value-network features and weight persistence.
-- `tests/test_nn.py` – Neural-network gradient/training behavior.
-- `scratch/test_best_throws_vectorized.py` – Regression test comparing vectorized robustness selection with the previous per-state behavior.
-- `benchmark.py` – Compares `scratch.physics_numpy` and `physics_numba` on large batches; it is a script, not a unit test.
+- `scripts/test_core.sh` – Routine training, evaluation, physics, statistics, and demo regression suite, including slow tests in those areas.
+- `scripts/test_all.sh` – Complete pytest suite, including exploratory throw-geometry analysis.
+- `tests/README.md` – Rationale and full list of core, extended, and deactivated legacy test files.
+- `benchmark.py` – Compares `scratch.physics_numpy` with the deprecated non-fused backend on large batches; it is a script, not a unit test.
 
 ## Important conventions
 
@@ -90,8 +89,11 @@ When writing JSON artifacts, append a final newline (for example, `json.dumps(pa
 # Activate the project environment if needed
 source venv/bin/activate
 
-# Run tests
-pytest -q
+# Routine core tests
+scripts/test_core.sh
+
+# Complete suite, including tests marked slow
+scripts/test_all.sh
 
 # Run the current demo
 python demo.py

@@ -7,7 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
-import physics_numba
+from deprecated import physics_numba
 import state
 
 

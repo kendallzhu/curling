@@ -6,7 +6,6 @@ import state
 import curling_nn
 import dataset
 import physics
-from physics_cache import cached_physics
 import scoring
 from dataset import TrainingData
 from bot import (
@@ -213,7 +212,7 @@ def value_network_training_data(
         )
     last_throws = _grid_search_throws(sheet_states, team, rng)
     last_throws = perturb_throws(last_throws, rng=rng)
-    final_states = cached_physics.run_until_stopping(
+    final_states = physics.run_until_stopping(
         sheet_states=state.add_stones_from_throws(sheet_states, last_throws)
     )
     final_scores = scoring.get_net_score_for_team(final_states, 0)

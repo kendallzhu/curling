@@ -5,7 +5,7 @@ import copy
 import numpy as np
 from inline_snapshot import snapshot
 
-import physics_numba
+import physics
 from bot import RandomThrows
 from data_generation import random_sheet_states
 from state import add_stones_from_throws, empty_board
@@ -15,7 +15,7 @@ NUM_THROWS = 2000
 
 
 def _final_stones(states, throws, max_frame_time):
-    final = physics_numba.run_until_stopping(
+    final = physics.run_until_stopping(
         sheet_states=add_stones_from_throws(copy.deepcopy(states), throws),
         max_frame_time=max_frame_time,
     )

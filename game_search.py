@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 import curling_nn
+import physics
 import scoring
 import sequential_training as seq
 import state
@@ -188,13 +189,15 @@ def play_game_search(
                 actual.y_val,
                 actual.team,
             )
-            current = seq.cached_physics.run_until_stopping(
-                sheet_states=current,
-                throws=state.Throws(
-                    angle_deg=np.asarray([actual.angle_deg]),
-                    speed=np.asarray([actual.speed]),
-                    turn=np.asarray([actual.turn]),
-                    team=np.asarray([actual.team]),
+            current = physics.run_until_stopping(
+                sheet_states=state.add_stones_from_throws(
+                    current,
+                    state.Throws(
+                        angle_deg=np.asarray([actual.angle_deg]),
+                        speed=np.asarray([actual.speed]),
+                        turn=np.asarray([actual.turn]),
+                        team=np.asarray([actual.team]),
+                    ),
                 ),
             )
 

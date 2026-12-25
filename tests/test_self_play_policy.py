@@ -24,7 +24,9 @@ def _policies(max_stones: int):
 
 
 def _final_boards(states, throws):
-    return seq.cached_physics.run_until_stopping(sheet_states=states, throws=throws)
+    return seq.physics.run_until_stopping(
+        sheet_states=seq.state.add_stones_from_throws(states, throws)
+    )
 
 
 def test_safe_greedy_should_maximize_safe_value_and_plain_greedy_the_net_score():

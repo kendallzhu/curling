@@ -1,8 +1,6 @@
 import numpy as np
 
-import physics_numba
-import physics_numba_fused
-import physics_numba_optimized
+import physics
 from scratch import physics_numpy
 import scoring
 import state
@@ -51,7 +49,7 @@ def _simulate_game_21(max_frame_time):
     sheet, throws = _state_21_after_model_throws()
     for throw in throws:
         sheet = state.add_new_stone(sheet, throw)
-        sheet = physics_numba.run_until_stopping(
+        sheet = physics.run_until_stopping(
             sheet_states=sheet, max_frame_time=max_frame_time
         )
     return sheet
@@ -68,7 +66,7 @@ def test_game_21_score_matches_for_fine_steps_and_infinite_step():
 
 
 @pytest.mark.parametrize(
-    "backend", [physics_numba, physics_numba_fused, physics_numba_optimized, physics_numpy]
+    "backend", [physics, physics_numpy]
 )
 @pytest.mark.parametrize("max_frame_time", [np.inf, 0.05])
 def test_stones_leave_sheet_and_keep_thrown_slots(backend, max_frame_time):
@@ -104,7 +102,7 @@ def test_exit_is_an_event_before_a_later_collision():
         ),
         rotation_directions=np.zeros((1, 2), dtype=int),
     )
-    elapsed, result, collisions = physics_numba.run_to_next_collision_or_stop_with_events(
+    elapsed, result, collisions = physics.run_to_next_collision_or_stop_with_events(
         sheet, np.inf
     )
     assert 0 < elapsed[0, 0] < 0.1
@@ -122,7 +120,7 @@ def test_stationary_stones_outside_and_at_corners():
         velocities=state.Velocities(v=np.zeros((1, 3)), theta=np.zeros((1, 3))),
         rotation_directions=np.zeros((1, 3), dtype=int),
     )
-    final = physics_numba.run_until_stopping(sheet_states=sheet)
+    final = physics.run_until_stopping(sheet_states=sheet)
     assert final.x[0, 0] != NOT_IN_PLAY_X
     assert final.x[0, 1] == NOT_IN_PLAY_X
     assert final.x[0, 2] != NOT_IN_PLAY_X
@@ -137,13 +135,13 @@ def test_stone_is_removed_if_it_would_curl_back_into_sheet(max_frame_time):
         velocities=state.Velocities(v=np.array([[1.5]]), theta=np.array([[0.005]])),
         rotation_directions=np.array([[-1]]),
     )
-    final = physics_numba.run_until_stopping(sheet_states=sheet, max_frame_time=max_frame_time)
+    final = physics.run_until_stopping(sheet_states=sheet, max_frame_time=max_frame_time)
     assert final.x[0, 0] == NOT_IN_PLAY_X
     assert final.y[0, 0] == NOT_IN_PLAY_X
 
 
 @pytest.mark.parametrize(
-    "backend", [physics_numba, physics_numba_fused, physics_numba_optimized, physics_numpy]
+    "backend", [physics, physics_numpy]
 )
 def test_inactive_stone_does_not_move_overlapping_active_stone(backend):
     sheet = state.SheetStates(

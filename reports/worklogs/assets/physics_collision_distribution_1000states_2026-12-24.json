@@ -1,0 +1,38 @@
+{
+  "run_name": "physics_collision_distribution_1000states_2026-12-24",
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "iterations": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+    "backend": "physics_numba event-counting profiler",
+    "event_capture_timing_overhead": true
+  },
+  "historical_training": {
+    "source": "physics_simulation_profile_2026-12-20_distributions.csv",
+    "simulations": 1686000,
+    "zero_collision_simulations": 1394208,
+    "zero_collision_fraction": 0.826932384341637
+  },
+  "current_training": {
+    "simulations": 2818000,
+    "calls": 30,
+    "zero_collision_simulations": 2076208,
+    "zero_collision_fraction": 0.7367665010645849,
+    "collision_counts": {
+      "0": 2076208,
+      "1": 607162,
+      "2": 116119,
+      "3": 16179,
+      "4": 2085,
+      "5": 172,
+      "6": 75
+    },
+    "checkpoint_cross_entropy": 0.9391458179571125
+  }
+}

@@ -297,7 +297,7 @@ def test_head_to_head_replays_match_evaluation_and_recorded_final_score(tmp_path
                 )
         before = demo._replay_state(game, 9)
         final = add_new_stone(before, demo._replay_throw(game, 9))
-        final = seq.cached_physics.run_until_stopping(sheet_states=final)
+        final = seq.physics.run_until_stopping(sheet_states=final)
         assert scoring.get_net_score_for_team(final, model_team)[0] == score
 
     with (tmp_path / "replays_throw_details.csv").open(newline="") as file:

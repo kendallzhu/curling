@@ -1,0 +1,203 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric}
+\usepackage{hyperref}
+\usepackage{xurl}
+\definecolor{navy}{HTML}{17324D}
+\definecolor{teal}{HTML}{187A78}
+\definecolor{pale}{HTML}{EAF4F3}
+\definecolor{warm}{HTML}{FFF3E5}
+\definecolor{muted}{HTML}{667085}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal}
+\pagestyle{plain}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\title{\vspace{-1.6em}\color{navy}\Large How Curling Self-Play Training Works}
+\author{Training workflow, recent changes, and checkpoint statistics}
+\date{20 December 2026}
+
+\tikzset{
+  phase/.style={draw=navy,rounded corners=2pt,fill=pale,align=center,
+    text width=2.25cm,minimum height=0.92cm,font=\small,inner sep=5pt},
+  detail/.style={draw=teal,rounded corners=2pt,fill=white,align=center,
+    text width=2.4cm,minimum height=0.82cm,font=\scriptsize,inner sep=4pt},
+  decision/.style={draw=navy,diamond,aspect=2.0,fill=warm,align=center,
+    text width=1.8cm,font=\scriptsize,inner sep=2pt},
+  flow/.style={-{Stealth[length=2mm]},thick,draw=teal},
+  loop/.style={-{Stealth[length=2mm]},thick,draw=muted,dashed}
+}
+
+\begin{document}
+\maketitle
+\vspace{-1.1em}
+
+\textbf{Scope.} This note describes the current \path{self_play_training.ipynb} setup and reusable implementation in \path{self_play_training.py}. The run-specific numbers come from \path{2026-12-20_selfplay_2k_adaptive_replay_v1}; they are not a general benchmark of every configuration.
+
+\section{Training at a glance}
+
+The notebook sets the experiment, calls \texttt{run\_self\_play}, then plots training-set metrics and evaluates saved checkpoints. The training loop repeatedly generates games, makes labels from their final scores, retains a sample of earlier examples, fits the value network, writes a checkpoint, and evaluates it against safe greedy.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.47cm and 0.38cm]
+  \node[phase] (setup) {Notebook settings\\seed, grid, schedule};
+  \node[phase,right=of setup] (start) {Load or resume\\model + normalizer};
+  \node[phase,right=of start] (roll) {Generate\\2,000 games};
+  \node[phase,right=of roll] (label) {Select afterstates\\and label scores};
+  \node[phase,below=1.05cm of label] (replay) {Sample replay\\and combine rows};
+  \node[phase,left=of replay] (fit) {Refit normalizer\\train 10 epochs};
+  \node[phase,left=of fit] (save) {Save data +\\checkpoint};
+  \node[phase,left=of save] (eval) {Evaluate vs safe greedy\\400 games / checkpoint};
+  \draw[flow] (setup)--(start); \draw[flow] (start)--(roll);
+  \draw[flow] (roll)--(label); \draw[flow] (label)--(replay);
+  \draw[flow] (replay)--(fit); \draw[flow] (fit)--(save);
+  \draw[flow] (save)--(eval);
+  \draw[loop] (eval.north) -- ++(0,0.65) -| (roll.south);
+  \node[font=\scriptsize,text=muted,below=0.02cm of eval] {Repeat through checkpoint 50};
+\end{tikzpicture}
+\caption{One notebook run. Checkpoint evaluation is logged separately from the training-set fit metrics.}
+\end{figure}
+
+\section{One game's rollout and target}
+
+This experiment starts from empty boards with five stones per side. Both sides use the current model for the first nine throws. The tenth and final throw uses actual-score greedy selection. On a model throw, epsilon may replace the model decision with a random throw; otherwise the model scores a 10-by-10 grid, ranks robust candidates using release perturbations, then samples from the robust pool with temperature 0.1.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.42cm and 0.5cm]
+  \node[phase] (turns) {Model turns 1--9\\both teams};
+  \node[phase,right=of turns] (policy) {Random with $\epsilon$\\or robust model search};
+  \node[phase,right=of policy] (physics) {Apply release noise\\and simulate};
+  \node[phase,right=of physics] (record) {Keep model\\afterstate};
+  \node[phase,below=0.75cm of record] (final) {Turn 10: actual-score\\greedy throw};
+  \node[phase,left=of final] (target) {Score final board\\and label records};
+  \draw[flow] (turns)--(policy); \draw[flow] (policy)--(physics);
+  \draw[flow] (physics)--(record); \draw[flow] (record)--(final);
+  \draw[flow] (final)--(target);
+  \draw[loop] (record.south) -- ++(0,-0.38) -| (turns.south);
+  \node[font=\scriptsize,text=muted,below=0.05cm of target] {Repeat model turns until all nine throws are complete};
+\end{tikzpicture}
+\caption{Rollout policy and supervision. The afterstate means the board immediately after a model throw; each selected state receives the terminal score as its training target.}
+\end{figure}
+
+For every game, the dataset keeps one afterstate for each of the nine model-controlled throws (both teams), and does not keep the final greedy afterstate. The target is the terminal net score for team 0, one of the eleven classes from $-5$ to $+5$. The network predicts a probability for each class; its expected score is the probability-weighted mean.
+
+\section{Replay, optimization, and schedules}
+
+At iteration $i$, exploration follows
+\[
+  \epsilon_i=2^{-(i-1)/5},
+\]
+so iteration 1 is fully random, iteration 6 has $\epsilon=0.5$, and iteration 50 is about $0.00112$. For old rows after throws 1--8, the retention half-life moves from 1 toward 5 as epsilon falls. Rows after throw 9 use a fixed half-life of 10. A half-life $h$ means a previous row is independently retained with probability $2^{-1/h}$ at the next iteration; fresh rows always enter the combined dataset.
+
+The combined rows are normalized anew at each checkpoint. The 20-unit-hidden-layer score network is trained for 10 passes using shuffled mini-batches of 500 and constant learning rate 0.05. The loss is categorical softmax cross-entropy. The recorded cross-entropy, expected-score MSE, and $R^2$ are calculated on the same retained training rows, so these are fit diagnostics rather than held-out estimates.
+
+\section{Compute budget and approximate duration}
+
+The following count is reconstructed from the current 10$\times$10 grid and rollout settings. Each board-turn searches 10 angles $\times$ 10 speeds $\times$ two curl directions, or 200 exact candidates. The robust pool is the best 5\% (10 candidates); each is rescored under eight non-exact release perturbations (80 rows), then one selected throw is simulated. That is about 281 physics simulation rows per board-turn, or 2,810 per complete 10-throw game.
+
+Across 50 checkpoints, 2,000 training games per checkpoint imply about 281 million physics rows for training. The notebook also evaluates 200 games per seat after every checkpoint: another 400 games per checkpoint, or about 56 million rows. Together, training and its in-loop safe-greedy evaluations account for roughly 337 million simulated rows. The notebook generates nine model-afterstate labels per game, for about 900,000 fresh labels over the run; replay makes the training set larger than the fresh set at later checkpoints.
+
+The run's wall-clock duration was not saved with its artifacts. A nearby fused-backend profile took 141.7 seconds for two iterations of 1,000 games on a 20$\times$20 grid, processing 22.42 million physics rows; direct scaling by the reconstructed 337-million-row training-plus-evaluation workload gives about 35.5 minutes. Given the different grid, replay sizes, and evaluation mix, treat this as a rough 30--40 minute estimate, not a measured duration.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\linewidth]{reports/technical_notes/assets/self_play_compute_breakdown_profile.pdf}
+\caption{Measured compute breakdown for the two-iteration fused-backend profile (1,000 games per iteration, 20$\times$20 search). Physics simulation, rollout/candidate/feature preparation, and network inference were the largest measured stages. This profile excludes the notebook's per-checkpoint safe-greedy evaluation and is a timing proxy, not a trace of the 50-checkpoint run. Source: fused uncapped profile in the performance worklog.}
+\end{figure}
+
+\section{Training diagnostics and safe-greedy results}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.83\linewidth]{reports/technical_notes/assets/self_play_training_metrics_cp1_50.pdf}
+\caption{Cross-entropy and $R^2$ for checkpoints 1--50 of the adaptive-replay run. Each point is the exact metric over that checkpoint's retained training rows; the data distribution changes with self-play and replay, and these are not held-out performance estimates. Consequently the plot has no sampling error bars. Source: run's saved \texttt{training\_metrics.json}.}
+\end{figure}
+
+The following saved safe-greedy evaluations use both model seats and report net score from the model's perspective. Every mean has its saved 95\% confidence interval as an error bar; game counts differ, and the intervals describe each evaluation separately rather than a paired difference between training versions.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.91\linewidth]{reports/technical_notes/assets/safe_greedy_model_versions.pdf}
+\caption{Balanced-seat mean net score against safe greedy across selected 10$\times$10 and 20$\times$20 training versions. Bars show saved 95\% confidence intervals; positive scores favor the model. The tests use differing checkpoints and sample sizes, so the plot shows the recorded trajectory, not controlled causal gains.}
+\end{figure}
+
+\small
+\begin{tabularx}{\linewidth}{@{}p{4.35cm}p{1.35cm}p{1.3cm}X@{}}
+\toprule
+Training version / checkpoint & Search & Games & Mean score, points/game (95\% CI) \\
+\midrule
+Fresh random starting model, m\_0 & 10$\times$10 & 400 & $-1.100\;[-1.192,-1.008]$ \\
+Random-play training, m\_8 & 10$\times$10 & 400 & $-0.075\;[-0.161,+0.011]$ \\
+Random-play training, m\_30 & 10$\times$10 & 100 & $-0.010\;[-0.211,+0.191]$ \\
+5\% exploration fine-tune, m\_8 & 10$\times$10 & 100 & $-0.310\;[-0.527,-0.093]$ \\
+Safe-greedy training, m\_120 & 10$\times$10 & 100 & $-0.280\;[-0.478,-0.082]$ \\
+1,000 games + late replay, m\_40 & 10$\times$10 & 100 & $-0.310\;[-0.532,-0.088]$ \\
+20$\times$20 search, m\_40 & 20$\times$20 & 100 & $+0.050\;[-0.091,+0.191]$ \\
+2,000-game adaptive replay, m\_50 & 10$\times$10 & 800 & $+0.079\;[+0.002,+0.156]$ \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+These results move from a strongly negative starting model toward estimates near or above zero in later versions, but they are not a clean A/B sequence: training opponents, exploration, replay, search grids, checkpoints, and evaluation sizes changed. The latest notebook run's separate 100-game paired evaluation was $+0.04$ points/game (95\% CI $[-0.197,+0.277]$); its interval includes zero. Older archived evaluations with legacy three-value grid metadata are omitted from the table because their search setup is not directly aligned with the current two-axis configurations.
+
+\section{Recent changes and measured impact}
+
+The worklog contains several changes to the training recipe, but the latest run changes multiple settings together and there is no controlled checkpoint-to-checkpoint A/B against its predecessor. Therefore its score cannot be attributed to any one recipe change. The table reports direct measured deltas where a paired comparison exists and labels other effects as unisolated.
+
+\small
+\begin{tabularx}{\linewidth}{@{}p{2.55cm}p{3.05cm}X@{}}
+\toprule
+Change & What changed & Measured result / attribution \\
+\midrule
+Larger rollout sample & 1,000 to 2,000 generated games per checkpoint in the latest run. & Twice as many independent games by configuration. No controlled score gain was measured; latest checkpoint's separate safe-greedy evaluation was $+0.04$ points/game over 100 games with 95\% CI $[-0.197,+0.277]$. \\
+Adaptive exploration and replay & Epsilon half-life shortened from 10 to 5 iterations; earlier-row replay half-life grows from 1 to 5; throw-9 replay half-life is 10. & Run configuration completed all 50 checkpoints. No isolated A/B measures the effect of these schedule changes on playing strength. \\
+Checkpoint 50 evaluation & Balanced safe-greedy evaluation: 400 games from each seat. & Mean model-side net score $+0.0788$ points/game over 800 games, 95\% CI $[+0.0016,+0.1559]$. Seat means: team 0 $-1.005$ (95\% CI $[-1.084,-0.926]$); team 1 $+1.163$ (95\% CI $[+1.017,+1.308]$). This is an observed evaluation, not a recipe improvement estimate. \\
+Physics compaction & Paired 1,000-state checkpoint: original loop vs compact production path, same 2.81m simulations. & Throughput rose from 50.4k to 70.2k simulations/s ($+39.2\%$); checkpoint time fell from 63.90s to 48.00s ($-24.9\%$). Training data and weights matched exactly. Runtime improved; playing strength did not change in this equivalence check. \\
+Fused physics backend & Fused per-simulation event loop vs production compaction on the same checkpoint. & Physics time fell from 42.43s to 8.60s ($4.93\times$ throughput; $-79.7\%$ physics time). Simulations, generated training data, and checkpoint weights matched exactly; this is a computation-speed improvement. \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+The $+0.04$ evaluation above is the separate 50-games-per-seat paired test cited in the worklog. The notebook's saved 400-games-per-seat evaluation is a different sample; the recorded combined mean is $+0.0788$ points/game. They should not be pooled as if they were one run.
+
+\section{Checkpoint 50 model statistics}
+
+\begin{tabularx}{\linewidth}{@{}p{4.1cm}X@{}}
+\toprule
+Statistic & Checkpoint 50 value \\
+\midrule
+Run & \texttt{2026-12-20\_selfplay\_2k\_adaptive\_replay\_v1}; seed 42; 50 iterations \\
+Network & 61 inputs; three hidden layers of width 20; 11 score-class outputs; 2,311 trainable weights and biases \\
+Training schedule & 50 checkpoints; 2,000 games/checkpoint; 10 epochs; batch size 500; constant learning rate 0.05 \\
+Training workload & 900,000 fresh afterstate labels; 121,210 mini-batch updates across the run \\
+Training data & 151,392 retained rows at checkpoint 50 \\
+Training-set cross-entropy & 0.7983 nats \\
+Training-set expected-score MSE & 0.5881 score-differential$^2$ \\
+Training-set $R^2$ & 0.1355 \\
+Safe-greedy head-to-head & 800 games (400 per seat); mean $+0.0788$ points/game (95\% CI $[+0.0016,+0.1559]$) \\
+\bottomrule
+\end{tabularx}
+
+The training metrics describe fit to the 151,392 rows used at checkpoint 50. In head-to-head play, the side holding the hammer/last-stone advantage matters: team 0 averaged $-1.005$ (95\% CI $[-1.084,-0.926]$) and team 1 averaged $+1.163$ (95\% CI $[+1.017,+1.308]$) in the saved test. For practical model selection, prefer larger paired evaluations, balanced seats, and repeated seeds over interpreting training loss or one small evaluation alone.
+
+\section{Sources}
+
+\begin{itemize}
+  \item Safe-greedy decision rule: \href{s_greedy_policy.pdf}{s-greedy policy note} and its \href{s_greedy_policy.tex}{LaTeX source}.
+  \item Notebook: \href{../../self\_play\_training.ipynb}{\texttt{self\_play\_training.ipynb}}.
+  \item Rollout, replay, and optimization: \href{../../self\_play\_training.py}{\texttt{self\_play\_training.py}}.
+  \item Run metrics: \href{../../weights/self\_play/2026-12-20\_selfplay\_2k\_adaptive\_replay\_v1/stats/training\_metrics.json}{\texttt{training\_metrics.json}} and \href{../../weights/self\_play/2026-12-20\_selfplay\_2k\_adaptive\_replay\_v1/stats/head\_to\_head\_m\_50.json}{\texttt{head\_to\_head\_m\_50.json}}.
+  \item Rebuild figures and version comparison data: \path{reports/technical_notes/build_self_play_training_guide_assets.py}; source evaluation rows: \path{reports/technical_notes/assets/safe_greedy_model_versions.csv}.
+  \item Training and performance history: \href{../worklogs/self\_play\_training.html}{self-play training worklog} and \href{../worklogs/performance.html}{performance worklog}.
+\end{itemize}
+
+\end{document}

@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import physics
-import physics_numba
+from deprecated import physics_numba
 import self_play_evaluation
 import self_play_training
 import sequential_training as seq
@@ -208,18 +208,13 @@ def main() -> None:
                 checkpoint = checkpoints[-1]
 
             profile.phase = "safe_greedy_evaluation"
-            old_cache = seq.cached_physics.cache
-            seq.cached_physics.cache = __import__("physics_cache").PhysicsCache(tmp_path / "eval-cache")
-            try:
-                eval_started = perf_counter()
-                evaluation = self_play_evaluation.evaluate_head_to_head(
-                    checkpoint_paths={"toy": checkpoint}, num_games=10,
-                    start_turn=0, seed=2026, grid_size=(10, 10),
-                    max_stones=10, opponent="safe_greedy",
-                )
-                eval_elapsed = perf_counter() - eval_started
-            finally:
-                seq.cached_physics.cache = old_cache
+            eval_started = perf_counter()
+            evaluation = self_play_evaluation.evaluate_head_to_head(
+                checkpoint_paths={"toy": checkpoint}, num_games=10,
+                start_turn=0, seed=2026, grid_size=(10, 10),
+                max_stones=10, opponent="safe_greedy",
+            )
+            eval_elapsed = perf_counter() - eval_started
 
         metadata = {
             "training_config": asdict(config),

@@ -74,15 +74,6 @@
       </figure>
     </article>
     <article class="entry">
-      <time datetime="2026-12-20">2026-12-20</time>
-      <h2>Physics compaction and larger batches</h2>
-      <p>The merged self-play process uses stopped-row compaction and raises the physics batch cap from 48,000 to 96,000 rows. Boundary removal and model-afterstate selection remain enabled.</p>
-      <figure>
-        <img src="assets/production_compaction_verification_1000states_96k_2026-12-20.png" alt="Measured physics throughput and checkpoint time with and without compaction at a 96,000-row cap">
-        <figcaption>Prior paired seed-42, 1,000-state checkpoint benchmark at the 96,000-row cap, not a measurement of the merged boundary-handling code. See the <a href="performance.html">performance worklog</a> for timings and data sources.</figcaption>
-      </figure>
-    </article>
-    <article class="entry">
       <time datetime="2026-12-19">2026-12-19</time>
       <h2 id="twenty-grid-experiment">Twenty-by-twenty search experiment</h2>
       <p>Prepared a separate run with 20-by-20 candidate grids in both training and evaluation, matching the demo's Bot NN grid size. The initial checkpoint and all other training settings remain unchanged from the late-retention run.</p>
@@ -237,27 +228,6 @@
     </article>
     <article class="entry">
       <time datetime="2026-12-13">2026-12-13</time>
-      <h2 id="batched-physics-training">Batched physics across training game groups</h2>
-      <p>Self-play training now combines exact candidate scoring, robustness perturbations, and chosen-throw rollouts across all game groups, with each physics call capped at 48,000 rows. On a one-checkpoint, 200-state benchmark with the notebook’s 10×10 grid, wall time fell 28% (33.7s to 24.3s) and measured physics throughput rose from 19.5k to 25.9k simulations per second.</p>
-      <figure>
-        <img src="assets/self_play_batched_physics_2026-12-13.png" alt="Comparison of checkpoint time and physics throughput before and after batching, plus throughput from 40,000 to 96,000-row batches">
-        <figcaption>Run: seed 42, 200 states, one checkpoint, 10×10 throw grid, 10 training epochs. The prior run used the sequential game-group path; the updated run combined each physics stage. The larger-batch sweep uses the same 40,000 source rows repeated to each size with fresh copies for five samples. Benchmark values and per-sample timings are in the <a href="assets/self_play_batched_physics_2026-12-13.csv">CSV</a>.</figcaption>
-      </figure>
-      <table>
-        <thead><tr><th>Measure</th><th>Previous path</th><th>Batched path</th></tr></thead>
-        <tbody>
-          <tr><td>Checkpoint wall time</td><td>33.72 s</td><td>24.27 s</td></tr>
-          <tr><td>Physics backend time</td><td>28.78 s</td><td>21.70 s</td></tr>
-          <tr><td>Physics rows and calls</td><td>562,000 in 150 calls</td><td>562,000 in 30 calls</td></tr>
-          <tr><td>Measured physics throughput</td><td>19.5k sims/s</td><td>25.9k sims/s</td></tr>
-          <tr><td>Cache hits</td><td>0 of 150</td><td>Disk cache bypassed</td></tr>
-        </tbody>
-      </table>
-      <p>For 200 states, each throw step now makes a 40,000-row exact-search call, a 16,000-row robustness call, and a 200-row rollout call. The 48,000-row cap leaves the 40,000-row default call intact and splits larger configurations into bounded chunks.</p>
-      <p>The updated path is deterministic for a given seed, but it changes the order in which random draws are consumed, so its generated throws and labels need not match the previous implementation for the same seed. In the paired larger-size sweep, throughput was about 23.5k–24.9k sims/s from 40k through 80k rows and 22.6k at 96k; this did not show a benefit from raising the cap. The older isolated 24,000-row benchmark reached 45.3k sims/s, so that peak remains an upper reference rather than the full-workload rate.</p>
-    </article>
-    <article class="entry">
-      <time datetime="2026-12-13">2026-12-13</time>
       <h2 id="game-search-final-greedy">100-game search with an explicit greedy hammer throw</h2>
       <p>Reran the corrected 100-game <code>m_60</code> search with turn 10 routed explicitly through actual-score greedy, regardless of player assignment. The NLL distribution and top-five replays match the prior corrected run because safe s-greedy already used greedy for its final throw.</p>
       <figure>
@@ -337,28 +307,6 @@
           <tr><td>32</td><td>1.060492</td></tr>
         </tbody>
       </table>
-    </article>
-    <article class="entry">
-      <time datetime="2026-12-13">2026-12-13</time>
-      <h2>Scaled self-play training benchmark</h2>
-      <p>A 10-state calibration took 2.1 seconds, and the 200-state, three-checkpoint run took 63.9 seconds with the notebook’s 10×10 grid and 10 training epochs. Physics simulation used 51.88 seconds (81.2%), self-play inference 1.14 seconds (1.8%), weight updates 0.58 seconds (0.9%), and other pipeline and I/O 10.29 seconds (16.1%).</p>
-      <figure>
-        <img src="assets/self_play_performance_2026-12-13.png" alt="Self-play benchmark time by category and training cross-entropy by epoch for three checkpoints">
-        <figcaption>Run 2026-12-13_perf_benchmark_120s. Timing bars show measured seconds and share of total; loss curves show training cross-entropy in nats by epoch. Exact run measurements are also in the <a href="assets/self_play_performance_2026-12-13.csv">timing table</a>.</figcaption>
-      </figure>
-      <p>Each checkpoint generated 2,000 labeled rows; retained training sets contained 2,000, 3,760, and 5,248 rows at checkpoints 1–3. Checkpoint 3 ended at cross-entropy 1.0951 and R² 0.1569 on its training data; these are fit diagnostics, not held-out evaluation results.</p>
-      <p>The benchmark kept the current 10×10 throw grid, opponent fractions, batch size, training schedule, and model settings, reducing the 60-checkpoint run to three checkpoints. Full category timing and instrumentation scope are in the <a href="performance.html">performance worklog</a>.</p>
-    </article>
-    <article class="entry">
-      <time datetime="2026-12-13">2026-12-13</time>
-      <h2>Fourteen-checkpoint performance benchmark</h2>
-      <p>The run used 200 states per checkpoint, a 10×10 throw grid, and 10 training epochs, completing in 370.89 seconds (6:10.9). Physics simulation accounted for 307.87 seconds (83.0%); the 51.07-second pipeline remainder is broken down by cache, rollout/search, training metrics, preparation, and I/O in the performance worklog.</p>
-      <figure>
-        <img src="assets/self_play_performance_detailed_2026-12-13.png" alt="Self-play training benchmark time by category">
-        <figcaption>Run 2026-12-13_perf_benchmark_5min. The right panel expands the pipeline remainder on a linear seconds scale; timing values and scopes are in the <a href="assets/self_play_performance_detailed_2026-12-13.csv">detailed timing table</a>.</figcaption>
-      </figure>
-      <p>Checkpoint 14 contained 13,359 retained training rows and ended at cross-entropy 1.0939, MSE 1.1556, and R² 0.0997 on the training set. These are training-fit diagnostics rather than held-out evaluation metrics.</p>
-      <p>The run stopped after 14 checkpoints of the notebook’s current 60, retaining its model, seed, game mix, grid, batch size, and epoch schedule. See the <a href="performance.html">performance worklog</a> for full timings and the <a href="../../weights/self_play/2026-12-13_perf_benchmark_5min/stats/training_metrics.json">saved training metrics</a>.</p>
     </article>
   </main>
 </body>

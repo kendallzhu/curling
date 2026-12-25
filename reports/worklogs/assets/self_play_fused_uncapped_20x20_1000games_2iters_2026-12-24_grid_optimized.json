@@ -1,0 +1,195 @@
+{
+  "run_name": "self_play_fused_uncapped_20x20_1000games_2iters_2026-12-24_grid_optimized",
+  "seed": 0,
+  "config": {
+    "start_turn": 0,
+    "max_stones": 10,
+    "num_stones_per_side": 5,
+    "games_per_training_iteration": 1000,
+    "num_iterations": 2,
+    "grid_size": [
+      20,
+      20
+    ],
+    "throw_candidates_per_board": 800,
+    "training_epochs_per_checkpoint": 10,
+    "batch_size": 100,
+    "robust_top_fraction": 0.05,
+    "safe_greedy_fraction": 0.3,
+    "plain_greedy_fraction": 0.1,
+    "physics_batch_cap_rows": null,
+    "physics_backend": "Numba fused float64",
+    "initial_dataset": null
+  },
+  "wall_seconds": 206.04656527300176,
+  "physics_simulations": 22436000,
+  "physics_calls": 60,
+  "physics_sims_per_second": 162069.07731907937,
+  "physics_calls_by_stage": {
+    "exact_candidates": {
+      "rows": 16000000,
+      "calls": 20,
+      "seconds": 77.9709952299927,
+      "sims_per_second": 205204.51166237472
+    },
+    "robustness": {
+      "rows": 6400000,
+      "calls": 20,
+      "seconds": 59.984750582014385,
+      "sims_per_second": 106693.78363505196
+    },
+    "selected_rollout": {
+      "rows": 36000,
+      "calls": 20,
+      "seconds": 0.4790523069968913,
+      "sims_per_second": 75148.36996752761
+    }
+  },
+  "physics_batch_sizes_by_stage": {
+    "exact_candidates": [
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000,
+      800000
+    ],
+    "robustness": [
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000,
+      320000
+    ],
+    "selected_rollout": [
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      9000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      9000
+    ]
+  },
+  "timing_categories": {
+    "physics_backend_simulations": {
+      "seconds": 138.43479811900397,
+      "share_of_wall": 0.6718617121114566
+    },
+    "self_play_neural_network_inference": {
+      "seconds": 17.108871052012546,
+      "share_of_wall": 0.08303400267480371
+    },
+    "neural_network_weight_updates": {
+      "seconds": 1.0302215460433217,
+      "share_of_wall": 0.004999945253532025
+    },
+    "rollout_candidate_and_feature_preparation": {
+      "seconds": 48.6680088499852,
+      "share_of_wall": 0.23619907852141303
+    },
+    "training_cross_entropy_evaluation": {
+      "seconds": 0.23333704998367466,
+      "share_of_wall": 0.0011324481418776107
+    },
+    "training_metric_inference": {
+      "seconds": 0.1648138090095017,
+      "share_of_wall": 0.0007998862237336078
+    },
+    "training_data_preparation_and_metric_bookkeeping": {
+      "seconds": 0.1400694679650769,
+      "share_of_wall": 0.0006797952092988865
+    },
+    "dataset_checkpoint_and_metadata_writes": {
+      "seconds": 0.25550506500076153,
+      "share_of_wall": 0.0012400355456652706
+    },
+    "previous_data_retention_and_assembly": {
+      "seconds": 0.0035790830006590113,
+      "share_of_wall": 1.737026286226562e-05
+    },
+    "initial_model_loading": {
+      "seconds": 0.003050505998544395,
+      "share_of_wall": 1.480493496459221e-05
+    },
+    "remaining_run_orchestration": {
+      "seconds": 0.004310724998504156,
+      "share_of_wall": 2.0921120392337787e-05
+    }
+  },
+  "generation_seconds_by_iteration": [
+    96.19685621600001,
+    108.0148218050017
+  ],
+  "training_seconds_by_iteration": [
+    0.5769326039990119,
+    0.9915092690025631
+  ],
+  "iterations": {
+    "1": {
+      "new_rows": 7200,
+      "training_rows": 7200,
+      "final_training_cross_entropy": 0.6849012360279239
+    },
+    "2": {
+      "new_rows": 7200,
+      "training_rows": 13448,
+      "final_training_cross_entropy": 0.7386356661664882
+    }
+  },
+  "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+  "warmup": {
+    "physics_simulations": 1,
+    "included_in_training_timing": false
+  },
+  "measurement_context": "Machine load was not independently measured; throughput is an observed rate.",
+  "historical_comparison": {
+    "source": "self_play_fused_uncapped_20x20_1000games_2iters_2026-12-20.json",
+    "wall_seconds": 141.69764846100043,
+    "physics_simulations": 22420000,
+    "physics_sims_per_second": 286207.49395085184,
+    "initial_model_note": "Historical feature-v1 starter is incompatible with current code; rerun uses the compatible feature-v2 starter."
+  }
+}

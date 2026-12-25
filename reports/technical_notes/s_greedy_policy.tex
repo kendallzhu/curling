@@ -1,0 +1,176 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.70in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{hyperref}
+\usepackage{xurl}
+\definecolor{navy}{HTML}{17324D}
+\definecolor{teal}{HTML}{187A78}
+\definecolor{pale}{HTML}{EAF4F3}
+\definecolor{muted}{HTML}{667085}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal}
+\pagestyle{plain}
+\setlength{\parskip}{0.22em}
+\setlength{\parindent}{0pt}
+\title{\vspace{-1.6em}\color{navy}\Large How the s-greedy Throw Policy Works}
+\author{Exact behavior of the safe-greedy search}
+\date{20 December 2026}
+
+\tikzset{
+  phase/.style={draw=navy,rounded corners=2pt,fill=pale,align=center,
+    text width=2.15cm,minimum height=0.85cm,font=\small,inner sep=5pt},
+  flow/.style={-{Stealth[length=2mm]},thick,draw=teal}
+}
+
+\begin{document}
+\maketitle
+\vspace{-1.1em}
+
+\textbf{Scope.} ``s-greedy'' here means the safe-greedy policy implemented by
+\texttt{safe\_greedy\_throw\_policy} in \path{self_play_policy.py}. It searches
+simulated release candidates using actual curling scores; it is a heuristic,
+not a learned policy or a full game-tree search. For the training loop,
+checkpoint evaluations, and run-specific results, see the
+\href{self_play_training_guide.pdf}{self-play training guide}.
+
+\section{Decision procedure}
+
+On an ordinary turn, the policy builds the configured grid of candidate release
+angles, speeds, and curl directions. It simulates every candidate to rest on
+the current board, scores each resulting board, and keeps a fraction of the
+best exact-release candidates. It then evaluates those candidates under the
+configured release-error distribution and chooses one with the robust score.
+The policy uses the safety-adjusted score except on the last throw, where it
+uses ordinary net score.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.35cm and 0.28cm]
+  \node[phase] (grid) {Make throw\\candidates};
+  \node[phase,right=of grid] (exact) {Simulate\\exact throws};
+  \node[phase,right=of exact] (pool) {Keep top\\exact scores};
+  \node[phase,right=of pool] (noise) {Score under\\release offsets};
+  \node[phase,right=of noise] (choose) {Pick by\\robust value};
+  \draw[flow] (grid)--(exact); \draw[flow] (exact)--(pool);
+  \draw[flow] (pool)--(noise); \draw[flow] (noise)--(choose);
+\end{tikzpicture}
+\caption{One s-greedy choice. On the final throw, replace the safety-adjusted board score with ordinary net score; the robust candidate search still applies.}
+\end{figure}
+
+\section{Board value}
+
+Let $t\in\{0,1\}$ be the throwing team, and let $B$ be a board after a
+candidate has finished moving. The actual net score from that team's
+perspective is
+\[
+  N_t(B)=S_t(B)-S_{1-t}(B),
+\]
+where $S_t(B)$ counts team $t$'s stones in the house that are closer to the
+button than the opponent's closest stone in the house. A stone is treated as
+in the house when its center is within the house radius plus the stone radius.
+If no opposing stone is in the house, all of the team's stones in the house
+score; equal distances to the closest opposing stone do not score.
+
+For safety, let $\mathcal{R}_t(B)$ contain the empty set and every singleton
+whose element is one of team $t$'s stones in the house. The empty set means
+``remove none.'' Define
+\[
+  W_t(B)=\min_{r\in\mathcal{R}_t(B)} N_t(B\setminus r),
+  \qquad
+  U_t(B)=\frac{N_t(B)+W_t(B)}{2}.
+\]
+If team $t$ has no stone in the house, $W_t(B)=N_t(B)$. Otherwise, $W_t$ is
+the lowest net score after any one such removal, including the original score
+as a possibility. s-greedy maximizes $U_t$: the current result and this
+single-stone removal result each receive weight one half. It does not remove an
+opponent's stone, remove multiple stones, or model a probability of removal.
+
+\newpage
+\section{Candidate generation and robust score}
+
+The candidate grid is supplied by \texttt{ThrowsGridSearcher}. Each search
+uses evenly spaced angle and speed values over the configured release ranges,
+with a random shift of each grid axis, and includes both curl directions. The
+grid dimensions are configuration values; the common 10-by-10 setting gives
+$10\times10\times2=200$ candidates per board. Each candidate is simulated
+with the exact requested angle and speed to obtain its initial score
+$U_t(B_{j,0})$.
+
+With the default \texttt{robust\_top\_fraction}=0.05, the exact-score screen
+keeps $m=\max(1,\lceil0.05M\rceil)$ candidates out of $M$ for each board.
+Only this subset is simulated under non-exact releases. For each kept
+candidate $j$, its robust value is the probability-weighted mean
+\[
+  Q_{t,j}=\sum_{k=0}^{8}p_k\,U_t(B_{j,k}),
+\]
+where $B_{j,k}$ is the final board after applying release offset $k$ to that
+candidate. The default discrete distribution is:
+
+\begin{center}
+\small
+\begin{tabularx}{0.78\linewidth}{@{}lrr@{}}
+\toprule
+Offset type & Offset & Probability \\
+\midrule
+Exact release & $(0^\circ, 0)$ & 0.30 \\
+Angle & $-0.2^\circ$ or $+0.2^\circ$ & 0.15 each \\
+Angle & $-0.4^\circ$ or $+0.4^\circ$ & 0.05 each \\
+Speed & $-0.02$ or $+0.02$ & 0.10 each \\
+Speed & $-0.04$ or $+0.04$ & 0.05 each \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The speed offsets are in the simulator's release-speed units. The exact release
+is simulated once and contributes its 0.30 probability weight; the other
+eight outcomes are simulated for the screened candidates. Offsets are added
+directly to the release values and are not clipped to the configured range.
+The probability table is configurable through \texttt{SelfPlayConfig}.
+
+\section{How the candidate is picked}
+
+Under the common robust-search defaults, candidates are ordered by $Q_{t,j}$.
+The selector considers the best two of the screened candidates, discards any
+of those that are more than 0.1 score points below the best, and chooses
+uniformly among the remaining eligible candidates. Thus it can pick the
+highest-scoring candidate every time, or randomize between two near-best
+candidates. In the safe-greedy wrapper, the top-two and 0.1-point settings are
+the defaults supplied to \texttt{select\_robust\_throws}; the pool fraction is
+configured through \texttt{SelfPlayConfig}. If
+\texttt{robust\_top\_fraction=None}, the robust stage is
+disabled and the policy returns the exact-score argmax; ties follow the first
+maximum in the candidate ordering.
+
+The rollout then samples one release offset from the same configured
+distribution and applies it to the selected throw before simulating the game
+turn. So $Q_{t,j}$ ranks the expected results across modeled release errors;
+it is not a score for a board that is guaranteed to occur.
+
+\section{Last-throw rule}
+
+When the board contains one fewer stone than the configured
+\texttt{max\_stones}, the safe-greedy wrapper delegates to ordinary
+\path{greedy_throw_policy}, whose board
+utility is $N_t(B)$ rather than $U_t(B)$. This avoids paying a penalty for
+hypothetical removal after the opponent has no remaining reply. The configured
+robust top-fraction and release-offset selection still apply to this throw;
+``ordinary'' here describes the board score, not a switch-off of release-noise
+robustness.
+
+\section{Implementation references}
+
+\begin{itemize}
+  \item Safe and ordinary greedy policies: \path{self_play_policy.py}.
+  \item Exact score and one-own-stone removal score: \path{scoring.py}.
+  \item Candidate screening, offset distribution, and selection: \path{bot.py}.
+  \item Rollout application of actual release noise: \path{self_play_training.py}.
+  \item Full training workflow and run results: \href{self_play_training_guide.pdf}{self-play training guide} and its \href{self_play_training_guide.tex}{LaTeX source}.
+\end{itemize}
+
+\end{document}

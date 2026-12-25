@@ -11,8 +11,8 @@ repos:
   - repo: local
     hooks:
       - id: pytest
-        name: pytest
-        entry: venv/bin/python -m pytest
+        name: core training-pipeline tests
+        entry: scripts/test_core.sh
         language: system
         pass_filenames: false
         always_run: true

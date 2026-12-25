@@ -10,7 +10,6 @@ import curling_nn
 import data_generation
 import dataset
 import physics
-from physics_cache import cached_physics
 import scoring
 import state
 
@@ -150,12 +149,12 @@ def compare_second_to_last_policies(
         # Same seed per policy so both face identical noise draws.
         noise = np.random.default_rng(seed)
         second_throw = bot.perturb_throws(second_throw, rng=noise)
-        after_second = cached_physics.run_until_stopping(
+        after_second = physics.run_until_stopping(
             sheet_states=state.add_stones_from_throws(sheet_states, second_throw)
         )
         last_throw = grid_search_best_throws(after_second, last_team, throw_searcher)
         last_throw = bot.perturb_throws(last_throw, rng=noise)
-        final_states = cached_physics.run_until_stopping(
+        final_states = physics.run_until_stopping(
             sheet_states=state.add_stones_from_throws(after_second, last_throw)
         )
         scores = scoring.get_score(final_states)

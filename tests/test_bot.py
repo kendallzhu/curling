@@ -303,7 +303,7 @@ def test_score_distribution_should_average_release_perturbations(monkeypatch):
         )
 
     monkeypatch.setattr(
-        bot.cached_physics, "run_until_stopping", settle_with_angle_as_x
+        bot.physics, "run_until_stopping", settle_with_angle_as_x
     )
     normalizer = dataset.Normalizer(
         feature_means=np.zeros(13), feature_stdevs=np.ones(13)

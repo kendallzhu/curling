@@ -7,6 +7,8 @@ from collections.abc import Callable
 import numpy as np
 
 import dataset
+import physics
+import physics_grid
 import scoring
 import sequential_training as seq
 import state
@@ -41,11 +43,12 @@ def _choose_throw(
         [RobustThrowSelectionBatch, np.ndarray, np.ndarray], None
     ] | None = None,
 ) -> state.Throws:
-    candidates, tiled_states = searcher.get_throws_for_num_sims(
-        team=team, sheet_states=sheet_states
+    grid_throws = searcher.get_throws(team)
+    candidates = physics_grid.repeat_grid_throws(
+        grid_throws, sheet_states.x.shape[0]
     )
-    candidate_states = seq.cached_physics.run_until_stopping(
-        sheet_states=tiled_states, throws=candidates
+    candidate_states = physics_grid.run_grid_until_stopping(
+        sheet_states, grid_throws
     )
     exact_scores = np.asarray(exact_score(candidate_states)).reshape(-1)
     if robust_top_fraction is None:
@@ -62,8 +65,8 @@ def _choose_throw(
 
     def score_from_base(base_states, throws):
         return perturbed_score(
-            seq.cached_physics.run_until_stopping(
-                sheet_states=base_states, throws=throws
+            physics.run_until_stopping(
+                sheet_states=state.add_stones_from_throws(base_states, throws)
             )
         )
 

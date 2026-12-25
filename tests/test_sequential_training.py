@@ -13,40 +13,6 @@ def _throws(n, speed=2.0):
     )
 
 
-class _CountingBackend:
-    def __init__(self):
-        self.calls = []
-
-    def run_until_stopping(self, *, sheet_states):
-        self.calls.append(sheet_states.x.shape[0])
-        return sheet_states
-
-
-def test_physics_cache_should_persist_whole_vectorized_batches(tmp_path):
-    one = data_generation.random_sheet_states(
-        team1=1, team2=0, num_sims=1, rng=np.random.default_rng(5)
-    )
-    two = data_generation.random_sheet_states(
-        team1=1, team2=0, num_sims=1, rng=np.random.default_rng(6)
-    )
-    queried = sequential.state.concat([sequential.state.tile_sheet_states(one, 3), two])
-    throws = sequential.state.concat_throws([_throws(3), _throws(1, speed=2.1)])
-    path = tmp_path / "physics-cache"
-    backend = _CountingBackend()
-    cache = sequential.PhysicsCache(path)
-    wrapper = sequential.CachedPhysics(backend, cache)
-
-    result = wrapper.run_until_stopping(sheet_states=queried, throws=throws)
-    assert result.x.shape[0] == 4
-    assert backend.calls == [4]
-    assert cache.stats() == {"hits": 0, "misses": 1, "physics_simulations": 4, "hit_rate": 0.0}
-
-    reopened = sequential.CachedPhysics(backend, sequential.PhysicsCache(path))
-    reopened.run_until_stopping(sheet_states=queried, throws=throws)
-    assert backend.calls == [4]
-    assert reopened.cache.stats()["hits"] == 1
-
-
 def test_seeded_experiment_setup_should_repeat_states_and_throws():
     first = sequential.make_experiment_setup("turn_based", seed=17)
     second = sequential.make_experiment_setup("turn_based", seed=17)

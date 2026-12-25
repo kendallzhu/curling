@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-labelledby="title desc">
+  <title id="title">Self-play physics call path before and after cache removal</title>
+  <desc id="desc">The old path goes from self-play through a sequential cache wrapper and cache hashing and disk lookup before calling physics. The new path adds a stone and calls physics directly.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #202833; }
+    .title { font-size: 21px; font-weight: 650; }
+    .label { font-size: 15px; }
+    .small { font-size: 13px; fill: #667085; }
+    .axis { stroke: #667085; stroke-width: 1.5; }
+    .grid { stroke: #d9e0e8; stroke-width: 1; }
+    .old { stroke: #8b5e34; fill: #8b5e34; }
+    .new { stroke: #187a78; fill: #187a78; }
+    .path { fill: none; stroke-width: 3; }
+    .path.new { stroke-dasharray: 7 5; }
+    .node { stroke: white; stroke-width: 2; }
+  </style>
+  <text class="title" x="480" y="32" text-anchor="middle">Self-play physics execution path</text>
+  <text class="small" x="480" y="56" text-anchor="middle">Call sequence by module layer; conceptual steps, not elapsed time</text>
+
+  <!-- Plot region: x is operation order in steps, y is module call-path depth in layers. -->
+  <line class="grid" x1="180" y1="95" x2="180" y2="365"/>
+  <line class="grid" x1="340" y1="95" x2="340" y2="365"/>
+  <line class="grid" x1="500" y1="95" x2="500" y2="365"/>
+  <line class="grid" x1="660" y1="95" x2="660" y2="365"/>
+  <line class="grid" x1="820" y1="95" x2="820" y2="365"/>
+  <line class="axis" x1="145" y1="365" x2="865" y2="365"/>
+  <line class="axis" x1="145" y1="365" x2="145" y2="88"/>
+  <text class="small" x="180" y="386" text-anchor="middle">0</text>
+  <text class="small" x="340" y="386" text-anchor="middle">1</text>
+  <text class="small" x="500" y="386" text-anchor="middle">2</text>
+  <text class="small" x="660" y="386" text-anchor="middle">3</text>
+  <text class="small" x="820" y="386" text-anchor="middle">4</text>
+  <text class="label" x="505" y="420" text-anchor="middle">Execution step (steps)</text>
+  <text class="label" transform="translate(35 230) rotate(-90)" text-anchor="middle">Call-path depth (module layers)</text>
+
+  <text class="small" x="132" y="351" text-anchor="end">0</text>
+  <text class="small" x="132" y="285" text-anchor="end">1</text>
+  <text class="small" x="132" y="219" text-anchor="end">2</text>
+  <text class="small" x="132" y="153" text-anchor="end">3</text>
+  <text class="small" x="132" y="87" text-anchor="end">4</text>
+  <line class="grid" x1="145" y1="345" x2="865" y2="345"/>
+  <line class="grid" x1="145" y1="279" x2="865" y2="279"/>
+  <line class="grid" x1="145" y1="213" x2="865" y2="213"/>
+  <line class="grid" x1="145" y1="147" x2="865" y2="147"/>
+  <line class="grid" x1="145" y1="81" x2="865" y2="81"/>
+
+  <!-- Former flow: each move into cache handling added another runtime layer. -->
+  <polyline class="path old" points="180,345 340,279 500,213 660,147 820,81"/>
+  <circle class="node old" cx="180" cy="345" r="7"/>
+  <circle class="node old" cx="340" cy="279" r="7"/>
+  <circle class="node old" cx="500" cy="213" r="7"/>
+  <circle class="node old" cx="660" cy="147" r="7"/>
+  <circle class="node old" cx="820" cy="81" r="7"/>
+  <text class="label" x="180" y="331" text-anchor="middle">self-play</text>
+  <text class="label" x="340" y="265" text-anchor="middle">cached facade</text>
+  <text class="label" x="500" y="199" text-anchor="middle">hash request</text>
+  <text class="label" x="660" y="133" text-anchor="middle">lookup / write on miss</text>
+  <text class="label" x="820" y="110" text-anchor="middle">physics facade</text>
+
+  <!-- Current flow: form the thrown state, then call physics directly. -->
+  <polyline class="path new" points="180,345 340,279 500,213"/>
+  <circle class="node new" cx="180" cy="345" r="5"/>
+  <circle class="node new" cx="340" cy="279" r="7"/>
+  <circle class="node new" cx="500" cy="213" r="7"/>
+  <text class="label" x="340" y="301" text-anchor="middle">add thrown stone</text>
+  <text class="label" x="500" y="236" text-anchor="middle">physics facade</text>
+
+  <line class="old" x1="280" y1="450" x2="314" y2="450" stroke-width="3"/>
+  <circle class="node old" cx="297" cy="450" r="5"/>
+  <text class="small" x="322" y="455">former path</text>
+  <line class="new" x1="450" y1="450" x2="484" y2="450" stroke-width="3"/>
+  <circle class="node new" cx="467" cy="450" r="5"/>
+  <text class="small" x="492" y="455">current path</text>
+</svg>

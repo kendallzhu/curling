@@ -19,7 +19,7 @@ def test_value_policy_should_score_from_throwing_team_perspective(monkeypatch):
         throw_searcher=bot.ThrowsGridSearcher(1, 1),
     )
     monkeypatch.setattr(
-        bot.cached_physics,
+        bot.physics,
         "run_until_stopping",
         lambda *, sheet_states: sheet_states,
     )
@@ -88,7 +88,7 @@ def test_value_policy_marks_only_thrown_stones(monkeypatch):
     normalizer = dataset.Normalizer(np.zeros(25), np.ones(25))
     inputs = []
     monkeypatch.setattr(network, "run", lambda features: inputs.append(features) or np.zeros((1, 5, 1)))
-    monkeypatch.setattr(bot.cached_physics, "run_until_stopping", lambda *, sheet_states: sheet_states)
+    monkeypatch.setattr(bot.physics, "run_until_stopping", lambda *, sheet_states: sheet_states)
     policy = bot.ArgmaxThrowPolicy.from_value_network(
         network, normalizer, bot.ThrowsGridSearcher(1, 1)
     )

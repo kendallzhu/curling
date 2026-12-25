@@ -18,7 +18,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import physics_numba  # noqa: E402
+from deprecated import physics_numba  # noqa: E402
 import physics_numba_fused  # noqa: E402
 import physics_numba_optimized  # noqa: E402
 import state  # noqa: E402

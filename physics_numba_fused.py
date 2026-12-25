@@ -1,6 +1,6 @@
-"""Fused numba implementation of ``physics_numba``.
+"""Fused Numba implementation of the retired ``deprecated.physics_numba`` backend.
 
-Produces bit-for-bit the same results as ``physics_numba`` but runs each
+Produces bit-for-bit the same results as ``deprecated.physics_numba`` but runs each
 simulation's whole event loop inside a single numba kernel:
 
 * The reference runs one global time step at a time across all sims, with
@@ -369,7 +369,7 @@ def _separate_all_kernel(x, y):
         _separate_sim(x[s], y[s])
 
 
-# ── Public API (same signatures as physics_numba) ────────────────────────────
+# ── Public API (same signatures as deprecated.physics_numba) ────────────────────────────
 def _float64_work_array(arr):
     """Return (work, copied). ``work`` is a C-contiguous float64 array."""
     work = np.ascontiguousarray(arr, dtype=np.float64)

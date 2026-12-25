@@ -1,6 +1,6 @@
 import numpy as np
 import time
-import physics_numba
+from deprecated import physics_numba
 from scratch import physics_numpy
 from state import empty_board, add_new_stone_raw
 

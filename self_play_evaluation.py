@@ -10,6 +10,7 @@ from typing import Any, TypedDict, cast
 import numpy as np
 
 import dataset
+import physics
 import scoring
 import state
 from bot import (
@@ -186,8 +187,8 @@ def _rollout_policy_group(
         if throw_history is not None:
             for game_index in range(len(throw_history)):
                 throw_history[game_index].append(throws.get_throw(game_index))
-        current = seq.cached_physics.run_until_stopping(
-            sheet_states=current, throws=throws
+        current = physics.run_until_stopping(
+            sheet_states=state.add_stones_from_throws(current, throws)
         )
         if recorded_searches is not None and turn in model_turns:
             assert model is not None and normalizer is not None

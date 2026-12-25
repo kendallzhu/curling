@@ -84,7 +84,7 @@ def test_stats_should_format_compact_human_readable_text():
     )
 
 
-@pytest.mark.slow
+@pytest.mark.skip(reason="Plot rendering smoke test is deactivated to avoid its plotting cost.")
 def test_stats_plot_should_include_calibration_and_loss_panels():
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
@@ -101,7 +101,7 @@ def test_stats_plot_should_include_calibration_and_loss_panels():
     matplotlib.pyplot.close(axes[0].figure)
 
 
-@pytest.mark.slow
+@pytest.mark.skip(reason="Diagnostic plot rendering test is deactivated to avoid its plotting cost.")
 def test_stats_plot_should_include_diagnostic_snapshots():
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")

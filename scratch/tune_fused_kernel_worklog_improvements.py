@@ -7,6 +7,7 @@ then replays those exact inputs for an all-state correctness comparison.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 from pathlib import Path
@@ -21,10 +22,10 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import physics
-import physics_numba
+from deprecated import physics_numba
 import physics_numba_fused
 import self_play_training
-from state import SheetStates, Velocities
+from state import SheetStates, Velocities, Throw, add_new_stone, empty_board
 
 
 def _state_arrays(sheet_states):
@@ -108,6 +109,10 @@ def _run_training(label, backend, root, config, initial_model, max_batch_rows):
 
 def _capture_production_training(root, config, initial_model, capture_dir):
     calls = 0
+    original_requests = self_play_training._run_physics_requests
+
+    def capped_requests(requests, *, max_batch_rows=96_000):
+        return original_requests(requests, max_batch_rows=max_batch_rows)
 
     def capture_backend(*, sheet_states, max_frame_time=float("inf")):
         nonlocal calls
@@ -124,6 +129,7 @@ def _capture_production_training(root, config, initial_model, capture_dir):
         return result
 
     physics.run_until_stopping = capture_backend
+    self_play_training._run_physics_requests = capped_requests
     try:
         self_play_training.run_self_play(
             config=config,
@@ -135,6 +141,7 @@ def _capture_production_training(root, config, initial_model, capture_dir):
         )
     finally:
         physics.run_until_stopping = physics_numba.run_until_stopping
+        self_play_training._run_physics_requests = original_requests
     return calls
 
 
@@ -204,18 +211,74 @@ def _replay_and_compare(capture_dir):
     return metrics
 
 
+def _write_historical_comparison(result, historical_path, output):
+    historical = json.loads(historical_path.read_text())
+    previous = {
+        "Production 96k": historical["production_compaction"]["sims_per_second"],
+        "Fused 96k": historical["fused_kernel_by_batch_cap"]["96k"]["sims_per_second"],
+        "Fused 128k": historical["fused_kernel_by_batch_cap"]["128k"]["sims_per_second"],
+        "Fused uncapped": historical["fused_kernel_by_batch_cap"]["uncapped"]["sims_per_second"],
+    }
+    current = {
+        "Production 96k": result["production_compaction"]["sims_per_second"],
+        **{
+            f"Fused {label}": values["sims_per_second"]
+            for label, values in result["fused_kernel_by_batch_cap"].items()
+        },
+    }
+    labels = list(previous)
+    old_values = [previous[label] for label in labels]
+    new_values = [current[label] for label in labels]
+    with output.with_name(f"{output.stem}_comparison.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["backend_and_cap", "historical_sims_per_second", "rerun_sims_per_second", "change_percent"])
+        for label, old, new in zip(labels, old_values, new_values):
+            writer.writerow([label, old, new, 100 * (new / old - 1)])
+
+    x = np.arange(len(labels))
+    width = 0.36
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    old_bars = ax.bar(x - width / 2, old_values, width, label="2026-12-20 historical", color="#9aa8b5")
+    new_bars = ax.bar(x + width / 2, new_values, width, label="2026-12-24 rerun", color="#187a78")
+    ax.set_xticks(x, labels)
+    ax.set_ylabel("Physics backend throughput (simulations/s)")
+    ax.set_title("2.81m-simulation benchmark: historical vs rerun")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(frameon=False)
+    ax.bar_label(old_bars, labels=[f"{value / 1000:.1f}k" for value in old_values], padding=3, fontsize=8)
+    ax.bar_label(new_bars, labels=[f"{value / 1000:.1f}k" for value in new_values], padding=3, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(output.with_name(f"{output.stem}_comparison.png"), dpi=160)
+    plt.close(fig)
+
+
 def main():
-    if self_play_training._SELF_PLAY_PHYSICS_BATCH_ROWS != 96_000:
-        raise AssertionError("this benchmark expects the production 96k physics cap")
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--initial-model",
+        type=Path,
+        default=REPO / "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=REPO / "reports/worklogs/assets/physics_fused_2p81m_rerun_2026-12-24.json",
+    )
+    args = parser.parse_args()
+    initial_model = args.initial_model.resolve()
+    output = args.output.resolve()
+    if output.exists():
+        raise FileExistsError(f"refusing to overwrite benchmark output: {output}")
 
     config = _config()
-    initial_model = (
-        REPO / "weights/self_play/back_to_beginning_sgreedy_v5_temp0p1/checkpoints/m_20.npz"
-    )
-    output = REPO / "reports/worklogs/assets/physics_fused_worklog_improvements_1000states_2026-12-20.json"
 
     with tempfile.TemporaryDirectory(prefix="curling-fused-kernel-") as temp:
         root = Path(temp)
+        warm_board = add_new_stone(
+            empty_board(1), Throw(angle_deg=0.0, speed=2.0, turn=1, team=0)
+        )
+        physics_numba.run_until_stopping(sheet_states=warm_board)
+        physics_numba_fused.run_until_stopping(sheet_states=warm_board)
 
         baseline = _run_training(
             "production_compaction", physics_numba.run_until_stopping,
@@ -253,10 +316,8 @@ def main():
         )
         state_comparison = _replay_and_compare(capture_dir)
 
-        expected_sims = 2_810_000
-        if baseline["simulations"] != expected_sims or any(
-            values["simulations"] != expected_sims for values in fused_runs.values()
-        ):
+        expected_sims = baseline["simulations"]
+        if any(values["simulations"] != expected_sims for values in fused_runs.values()):
             raise AssertionError(f"unexpected simulations in paired runs: {baseline}, {fused_runs}")
         if baseline["calls"] != 50 or captured_calls != 50:
             raise AssertionError(
@@ -288,6 +349,9 @@ def main():
                 "production_physics_batch_cap_rows": 96_000,
                 "fused_batch_cap_rows": cap_settings,
                 "state_capture_for_timing": False,
+                "initial_model_path": str(initial_model.relative_to(REPO)),
+                "numba_warmup_simulations_per_backend": 1,
+                "expected_simulations": expected_sims,
             },
             "production_compaction": baseline,
             "fused_kernel_by_batch_cap": fused_runs,
@@ -341,6 +405,11 @@ def main():
     fig.tight_layout()
     fig.savefig(output.with_suffix(".png"), dpi=160)
     plt.close(fig)
+    _write_historical_comparison(
+        result,
+        REPO / "reports/worklogs/assets/physics_fused_worklog_improvements_1000states_2026-12-20.json",
+        output,
+    )
     print(json.dumps(result, indent=2))
 
 

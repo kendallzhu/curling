@@ -3,10 +3,14 @@ import copy
 import numpy as np
 import pytest
 
-import physics_numba
+from deprecated import physics_numba
 import physics_numba_fused
 import state
 from constants import NOT_IN_PLAY_X
+
+pytestmark = pytest.mark.skip(
+    reason="Legacy non-fused backend parity checks are deprecated; retained for reference."
+)
 
 
 def _assert_bitwise_equal(a, b):

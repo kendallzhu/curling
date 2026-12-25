@@ -1,8 +1,13 @@
 import numpy as np
+import pytest
 
-import physics_numba
+from deprecated import physics_numba
 import state
 from constants import NOT_IN_PLAY_X, SHEET_W_M
+
+pytestmark = pytest.mark.skip(
+    reason="Legacy active-row compaction backend is deprecated; retained for reference."
+)
 
 
 def _original_run_until_stopping(*, sheet_states, max_frame_time=np.inf):

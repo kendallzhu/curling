@@ -29,7 +29,6 @@ from constants import (
 import nn
 import scoring
 import physics
-from physics_cache import cached_physics
 import curling_nn
 
 
@@ -445,7 +444,7 @@ class RandomThrows(ThrowSearcher):
 
 
 def score_throws_by_net_score(sheet_states: SheetStates, throws: Throws) -> np.ndarray:
-    final_states = cached_physics.run_until_stopping(
+    final_states = physics.run_until_stopping(
         sheet_states=add_stones_from_throws(sheet_states, throws)
     )
     return scoring.get_net_score_for_team(final_states, int(throws.team[0]))
@@ -485,7 +484,7 @@ class ArgmaxThrowPolicy(CurlingPolicy):
         max_stones = neural_network.num_stones
 
         def scoring_function(sheet_states: SheetStates, throws: Throws) -> np.ndarray:
-            final_states = cached_physics.run_until_stopping(
+            final_states = physics.run_until_stopping(
                 sheet_states=add_stones_from_throws(sheet_states, throws)
             )
             if final_states.x.shape[1] >= max_stones:
@@ -602,7 +601,7 @@ def predict_score_distribution_after_throw(
         turn=np.full(num_outcomes * num_sims, throw.turn),
         team=np.full(num_outcomes * num_sims, throw.team),
     )
-    final_states = cached_physics.run_until_stopping(
+    final_states = physics.run_until_stopping(
         sheet_states=add_stones_from_throws(outcome_states, outcome_throws)
     )
     if final_states.x.shape[1] >= neural_network.num_stones:
@@ -654,7 +653,7 @@ def run_games(
     for _ in range(num_stones_per_side):
         for team, player in enumerate([first_player, second_player]):
             throws = player.make_throws(states[-1], team, rng)
-            current_state = cached_physics.run_until_stopping(
+            current_state = physics.run_until_stopping(
                 sheet_states=add_stones_from_throws(current_state, throws)
             )
             states.append(current_state)

@@ -113,6 +113,6 @@
     "class_index_to_net_score": "column j represents net score j - num_stones_per_side, for j from 0 through 2 * num_stones_per_side. Positive scores favor the first team; negative scores favor the other team.",
     "training_target": "One-hot vector for the observed final net score."
   },
-  "description": "Model checkpoints only. Training datasets and physics caches are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
+  "description": "Model checkpoints only. Training datasets are stored outside weights/. Each checkpoint is a NumPy NPZ archive.",
   "schema_version": 1
 }
