@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO))
 
 import nn
 import physics
+import physics_grid
 import physics_numba_fused
 import self_play_training
 import sequential_training as seq
@@ -56,6 +57,7 @@ def run_profile(
     call_records = []
     generation_times = []
     training_times = []
+    candidate_rows_by_stage = defaultdict(int)
     state = {
         "phase": "setup",
         "generation_index": 0,
@@ -65,6 +67,13 @@ def run_profile(
     }
 
     original_physics = physics.run_until_stopping
+    original_stats_physics = (
+        physics_numba_fused.run_until_stopping_with_collision_stats
+    )
+    original_grid_physics = physics_grid.run_grid_until_stopping
+    original_perturbed_grid_physics = (
+        physics_grid.run_perturbed_grid_until_stopping
+    )
     original_request = self_play_training._run_physics_requests
     original_generate = self_play_training.generate_training_batch
     original_train_from_weights = self_play_training.train_from_weights
@@ -96,12 +105,65 @@ def run_profile(
         })
         return result
 
+    def record_direct_physics_call(backend, *, sheet_states, max_frame_time):
+        stage = state["stage"]
+        rows = sheet_states.x.shape[0]
+        started = perf_counter()
+        result = backend(
+            sheet_states=sheet_states, max_frame_time=max_frame_time
+        )
+        elapsed = perf_counter() - started
+        totals["physics_backend"] += elapsed
+        record = stage_data[stage]
+        record["rows"] += rows
+        record["calls"] += 1
+        record["seconds"] += elapsed
+        call_records.append({
+            "iteration": state["generation_index"],
+            "turn": state["turn"],
+            "stage": stage,
+            "rows": rows,
+            "seconds": elapsed,
+        })
+        return result
+
+    def timed_stats_physics(*, sheet_states, max_frame_time=float("inf")):
+        return record_direct_physics_call(
+            original_stats_physics,
+            sheet_states=sheet_states,
+            max_frame_time=max_frame_time,
+        )
+
+    def timed_grid_physics(sheet_states, grid_throws, **kwargs):
+        previous_stage = state["stage"]
+        state["stage"] = "exact_candidates"
+        candidate_rows_by_stage["exact_candidates"] += (
+            sheet_states.x.shape[0] * grid_throws.angle_deg.size
+        )
+        try:
+            return original_grid_physics(sheet_states, grid_throws, **kwargs)
+        finally:
+            state["stage"] = previous_stage
+
+    def timed_perturbed_grid_physics(*args, **kwargs):
+        previous_stage = state["stage"]
+        state["stage"] = "robustness"
+        candidate_rows_by_stage["robustness"] += args[2].angle_deg.size
+        try:
+            return original_perturbed_grid_physics(*args, **kwargs)
+        finally:
+            state["stage"] = previous_stage
+
     def timed_requests(requests, *, max_batch_rows=None):
         request_index = state["physics_request_index"]
         state["physics_request_index"] += 1
-        stage = ("exact_candidates", "robustness", "selected_rollout")[request_index % 3]
+        stage = "selected_rollout"
         state["stage"] = stage
-        state["turn"] = config.start_turn + request_index // 3
+        candidate_rows_by_stage[stage] += sum(
+            request_states.x.shape[0]
+            for request_states, _request_throws in requests
+        )
+        state["turn"] = config.start_turn + request_index
         started = perf_counter()
         try:
             return original_request(requests, max_batch_rows=max_batch_rows)
@@ -170,6 +232,13 @@ def run_profile(
 
     try:
         physics.run_until_stopping = timed_physics
+        physics_numba_fused.run_until_stopping_with_collision_stats = (
+            timed_stats_physics
+        )
+        physics_grid.run_grid_until_stopping = timed_grid_physics
+        physics_grid.run_perturbed_grid_until_stopping = (
+            timed_perturbed_grid_physics
+        )
         self_play_training._run_physics_requests = timed_requests
         self_play_training.generate_training_batch = timed_generate
         self_play_training.train_from_weights = timed_train_from_weights
@@ -196,6 +265,13 @@ def run_profile(
         wall_seconds = perf_counter() - started
     finally:
         physics.run_until_stopping = original_physics
+        physics_numba_fused.run_until_stopping_with_collision_stats = (
+            original_stats_physics
+        )
+        physics_grid.run_grid_until_stopping = original_grid_physics
+        physics_grid.run_perturbed_grid_until_stopping = (
+            original_perturbed_grid_physics
+        )
         self_play_training._run_physics_requests = original_request
         self_play_training.generate_training_batch = original_generate
         self_play_training.train_from_weights = original_train_from_weights
@@ -262,6 +338,8 @@ def run_profile(
         },
         "wall_seconds": wall_seconds,
         "physics_simulations": physics_rows,
+        "candidate_rows": sum(candidate_rows_by_stage.values()),
+        "candidate_rows_by_stage": dict(candidate_rows_by_stage),
         "physics_calls": len(call_records),
         "physics_sims_per_second": physics_rows / totals["physics_backend"],
         "physics_calls_by_stage": stage_summary,

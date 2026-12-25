@@ -278,6 +278,15 @@ def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
         ))
         return groups
 
+    grid_batch_shapes = []
+    real_grid = sp.physics_grid.run_grid_until_stopping
+
+    def grid_spy(sheet_states, grid_throws, **kwargs):
+        grid_batch_shapes.append(
+            (sheet_states.x.shape[0], grid_throws.angle_deg.size)
+        )
+        return real_grid(sheet_states, grid_throws, **kwargs)
+
     physics_batch_rows = []
     real_physics = sp.physics.run_until_stopping
 
@@ -286,6 +295,7 @@ def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
         return real_physics(sheet_states=sheet_states)
 
     monkeypatch.setattr(sp, "_make_training_rollout_groups", make_groups_spy)
+    monkeypatch.setattr(sp.physics_grid, "run_grid_until_stopping", grid_spy)
     monkeypatch.setattr(sp.physics, "run_until_stopping", physics_spy)
 
     data = sp.generate_training_batch(
@@ -293,7 +303,11 @@ def test_generate_training_batch_should_batch_all_opponent_groups(monkeypatch):
     )
 
     assert group_summary == {"self_play": 6, "safe_greedy": 3, "greedy": 1}
-    assert physics_batch_rows == [80, 80, 10, 80, 80, 90]
+    assert grid_batch_shapes == [
+        (6, 8), (2, 8), (1, 8), (1, 8),
+        (6, 8), (2, 8), (1, 8), (1, 8),
+    ]
+    assert 90 in physics_batch_rows
     assert data.final_scores.shape == (expected_rows[0],)
     np.testing.assert_array_equal(data.num_thrown, np.full(expected_rows[0], 9))
     assert data.row_selection == "model_afterstates_v1"

@@ -35,6 +35,15 @@ HISTORICAL_RESULT = (
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-name", default=RUN_NAME)
+    parser.add_argument("--comparison-json", type=Path, default=HISTORICAL_RESULT)
+    args = parser.parse_args()
+    run_name = args.run_name
+    comparison_path = args.comparison_json.resolve()
+
     config = self_play_training.SelfPlayConfig(
         start_turn=0,
         max_stones=10,
@@ -80,7 +89,7 @@ def main() -> None:
             initial_model_path=INITIAL_MODEL,
         )
 
-    result["run_name"] = RUN_NAME
+    result["run_name"] = run_name
     result["initial_model_path"] = str(INITIAL_MODEL.relative_to(REPO))
     result["warmup"] = {
         "physics_simulations": 1,
@@ -89,20 +98,22 @@ def main() -> None:
     result["measurement_context"] = (
         "Machine load was not independently measured; throughput is an observed rate."
     )
-    historical = json.loads(HISTORICAL_RESULT.read_text())
+    historical = json.loads(comparison_path.read_text())
     result["historical_comparison"] = {
-        "source": HISTORICAL_RESULT.name,
+        "source": comparison_path.name,
         "wall_seconds": historical["wall_seconds"],
         "physics_simulations": historical["physics_simulations"],
         "physics_sims_per_second": historical["physics_sims_per_second"],
         "initial_model_note": (
-            "Historical feature-v1 starter is incompatible with current code; "
-            "rerun uses the compatible feature-v2 starter."
+            "Both runs use the compatible feature-v2 starter."
+            if "2026-12-24" in comparison_path.name
+            else "Historical feature-v1 starter is incompatible with current "
+            "code; rerun uses the compatible feature-v2 starter."
         ),
     }
 
     ASSETS.mkdir(parents=True, exist_ok=True)
-    stem = RUN_NAME
+    stem = run_name
     (ASSETS / f"{stem}.json").write_text(json.dumps(result, indent=2) + "\n")
 
     with (ASSETS / f"{stem}_timings.csv").open("w", newline="") as file:
@@ -119,23 +130,35 @@ def main() -> None:
         writer.writerows(call_records)
 
     throughput_rows = []
-    for run_name, payload in (("historical", historical), ("current", result)):
+    for run_label, payload in (("prior", historical), ("current", result)):
         for stage, data in payload["physics_calls_by_stage"].items():
+            candidate_rows = payload.get("candidate_rows_by_stage", {}).get(
+                stage, data["rows"]
+            )
             throughput_rows.append({
-                "run": run_name,
+                "run": run_label,
                 "stage": stage,
-                "simulations": data["rows"],
+                "candidate_rows": candidate_rows,
                 "physics_seconds": data["seconds"],
-                "simulations_per_second": data["sims_per_second"],
+                "candidate_rows_per_physics_second": (
+                    candidate_rows / data["seconds"] if data["seconds"] else 0.0
+                ),
             })
+        total_candidate_rows = payload.get(
+            "candidate_rows", payload["physics_simulations"]
+        )
+        total_physics_seconds = payload["timing_categories"][
+            "physics_backend_simulations"
+        ]["seconds"]
         throughput_rows.append({
-            "run": run_name,
+            "run": run_label,
             "stage": "overall",
-            "simulations": payload["physics_simulations"],
-            "physics_seconds": payload["timing_categories"][
-                "physics_backend_simulations"
-            ]["seconds"],
-            "simulations_per_second": payload["physics_sims_per_second"],
+            "candidate_rows": total_candidate_rows,
+            "physics_seconds": total_physics_seconds,
+            "candidate_rows_per_physics_second": (
+                total_candidate_rows / total_physics_seconds
+                if total_physics_seconds else 0.0
+            ),
         })
     with (ASSETS / f"{stem}_throughput_comparison.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=throughput_rows[0].keys())
@@ -167,8 +190,12 @@ def main() -> None:
         result["timing_categories"].get(name, {}).get("seconds", 0.0)
         for name in timing_names
     ]
-    ax_time.bar(x - width / 2, historical_times, width, label="Historical · Dec 20", color="#9aa8b5")
-    ax_time.bar(x + width / 2, current_times, width, label="Current · Dec 24", color="#187a78")
+    comparison_label = (
+        "Prior · Dec 24" if "2026-12-24" in comparison_path.name
+        else "Historical · Dec 20"
+    )
+    ax_time.bar(x - width / 2, historical_times, width, label=comparison_label, color="#9aa8b5")
+    ax_time.bar(x + width / 2, current_times, width, label="Current rerun", color="#187a78")
     ax_time.set_xticks(x, display_labels, fontsize=7)
     ax_time.set_ylabel("Elapsed time (seconds)")
     ax_time.set_title("Self-play pipeline timing by category")
@@ -176,21 +203,21 @@ def main() -> None:
     ax_time.legend(frameon=False)
 
     stages = ["exact_candidates", "robustness", "selected_rollout", "overall"]
-    rates = {"historical": {}, "current": {}}
+    rates = {"prior": {}, "current": {}}
     for row in throughput_rows:
-        rates[row["run"]][row["stage"]] = row["simulations_per_second"]
+        rates[row["run"]][row["stage"]] = row["candidate_rows_per_physics_second"]
     sx = np.arange(len(stages))
     ax_rate.bar(
-        sx - width / 2, [rates["historical"][s] for s in stages], width,
-        label="Historical · Dec 20", color="#9aa8b5",
+        sx - width / 2, [rates["prior"][s] for s in stages], width,
+        label=comparison_label, color="#9aa8b5",
     )
     ax_rate.bar(
         sx + width / 2, [rates["current"][s] for s in stages], width,
-        label="Current · Dec 24", color="#187a78",
+        label="Current rerun", color="#187a78",
     )
     ax_rate.set_xticks(sx, [stage.replace("_", "\n") for stage in stages])
-    ax_rate.set_ylabel("Physics throughput (simulations per second)")
-    ax_rate.set_title("Physics throughput by self-play stage")
+    ax_rate.set_ylabel("Candidate rows per physics-backend second")
+    ax_rate.set_title("Candidate-row coverage per physics second")
     ax_rate.grid(axis="y", alpha=0.25)
     ax_rate.legend(frameon=False)
     fig.suptitle("Uncapped fused Numba · 20×20 throw grid · 1,000 games × 2 iterations")
@@ -199,7 +226,7 @@ def main() -> None:
     plt.close(fig)
 
     print(json.dumps({
-        "run_name": RUN_NAME,
+        "run_name": result["run_name"],
         "wall_seconds": result["wall_seconds"],
         "physics_simulations": result["physics_simulations"],
         "physics_calls": result["physics_calls"],

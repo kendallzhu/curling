@@ -173,7 +173,7 @@ def _pair_collision_time(x1, y1, v1, c1, s1, x2, y2, v2, c2, s2):
 
 # ── One event step for one sim ───────────────────────────────────────────────
 @njit(cache=True)
-def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
+def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time, event_stats=None):
     """
     Advance one sim to its next collision, stop or frame boundary.
 
@@ -251,6 +251,8 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
             cos_new = _cos(theta_new)
             dx_move = (sin_new - sn[i]) / c
             dy_move = (cs[i] - cos_new) / c
+        if event_stats is not None and event_stats[0] == 0.0 and v_i > 0.0:
+            event_stats[1] += distance_traveled
         x[i] = x[i] + dx_move
         y[i] = y[i] + dy_move
         theta[i] = theta_new
@@ -268,7 +270,25 @@ def _step_sim(x, y, v, theta, rot, cs, sn, max_frame_time):
         dxx = x[first] - x[second]
         dyy = y[first] - y[second]
         if dxx * dxx + dyy * dyy < _COLLISION_CHECK_NB:
+            if event_stats is not None and event_stats[0] == 0.0:
+                event_stats[2] = first
+                event_stats[3] = second
+                event_stats[4] = x[first]
+                event_stats[5] = y[first]
+                event_stats[6] = x[second]
+                event_stats[7] = y[second]
+                event_stats[8] = v[first]
+                event_stats[9] = theta[first]
+                event_stats[10] = v[second]
+                event_stats[11] = theta[second]
             _apply_collision_in_place(x, y, v, theta, first, second)
+            if event_stats is not None:
+                if event_stats[0] == 0.0:
+                    event_stats[12] = v[first]
+                    event_stats[13] = theta[first]
+                    event_stats[14] = v[second]
+                    event_stats[15] = theta[second]
+                event_stats[0] += 1.0
             collision_occurred = True
 
     return time_to_next_event, collision_occurred
@@ -360,6 +380,26 @@ def _run_until_stopping_kernel(x, y, v, theta, rot, max_frame_time, cs_all, sn_a
                 break
             _, _ = _step_sim(
                 x[s], y[s], v[s], theta[s], rot[s], cs, sn, max_frame_time
+            )
+
+
+@njit(parallel=True, cache=True)
+def _run_until_stopping_collision_stats_kernel(
+    x, y, v, theta, rot, max_frame_time, cs_all, sn_all, event_stats
+):
+    for s in prange(x.shape[0]):
+        cs = cs_all[s]
+        sn = sn_all[s]
+        sim_stats = event_stats[s]
+        while True:
+            _remove_outside_sim(x[s], y[s], v[s], theta[s])
+            _separate_sim(x[s], y[s])
+            _remove_outside_sim(x[s], y[s], v[s], theta[s])
+            if not _sim_is_moving(v[s]):
+                break
+            _, _ = _step_sim(
+                x[s], y[s], v[s], theta[s], rot[s], cs, sn,
+                max_frame_time, sim_stats,
             )
 
 
@@ -460,6 +500,29 @@ def run_until_stopping(*, sheet_states, max_frame_time: float = np.inf) -> Sheet
     return sheet_states
 
 
+def run_until_stopping_with_collision_stats(
+    *, sheet_states: SheetStates, max_frame_time: float = np.inf
+) -> tuple[SheetStates, np.ndarray]:
+    """Run fused physics while recording collision count and first-impact data.
+
+    Stats columns store count, traveled distance to first impact, colliding
+    stone indices, their pre-impact centers and velocities, then their
+    post-impact speeds and headings.
+    """
+    num_sims = sheet_states.x.shape[0]
+    event_stats = np.zeros((num_sims, 16), dtype=np.float64)
+    if num_sims == 0 or sheet_states.x.shape[1] == 0:
+        return sheet_states, event_stats
+    work, copied = _work_arrays(sheet_states)
+    cs_all = np.empty_like(work[0])
+    sn_all = np.empty_like(work[0])
+    _run_until_stopping_collision_stats_kernel(
+        *work, float(max_frame_time), cs_all, sn_all, event_stats
+    )
+    _write_back(sheet_states, work, copied)
+    return sheet_states, event_stats
+
+
 # ── Eager warm-up: pay the cache-load cost at import time, not first sim call ─
 def _warmup_jit():
     _x = np.array([[0.0, 1.0, 3.0], [0.5, 0.5, 2.0]])
@@ -477,6 +540,10 @@ def _warmup_jit():
     _run_until_stopping_kernel(
         _x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, np.inf,
         _cs.copy(), _sn.copy(),
+    )
+    _run_until_stopping_collision_stats_kernel(
+        _x.copy(), _y.copy(), _v.copy(), _theta.copy(), _rot, np.inf,
+        _cs.copy(), _sn.copy(), np.zeros((2, 16), dtype=np.float64),
     )
     _separate_all_kernel(_x.copy(), _y.copy())
 

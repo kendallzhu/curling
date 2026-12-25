@@ -1,0 +1,53 @@
+{
+  "run_name": "physics_fused_2p81m_speed_reuse_96k_2026-12-25",
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "physics_backend": "physics_numba_fused.run_until_stopping",
+    "physics_batch_cap_rows": 96000,
+    "collision_aware_grid_physics": true,
+    "max_speed_one_collision_reuse": true,
+    "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+    "numba_warmup_simulations": 1,
+    "warmup_included_in_timing": false
+  },
+  "physics_calls": 158,
+  "physics_simulations": 928952,
+  "max_speed_stats_calls": 45,
+  "max_speed_physics_rows": 40644,
+  "analytically_reused_rows": 193211,
+  "grid_candidate_rows": 2000000,
+  "collision_bound_miss_endpoint_rows": 1705837,
+  "zero_collision_lower_speed_endpoint_rows": 1996,
+  "no_collision_precomputed_endpoint_rows": 1707833,
+  "one_collision_lower_speed_analytic_rows": 191215,
+  "grid_normalization_fallback_rows": 0,
+  "baseline_candidate_simulation_rows": 2818000,
+  "maximum_batch_rows": 80000,
+  "physics_seconds": 9.475481888002832,
+  "grid_physics_seconds": 2.191504457994597,
+  "non_grid_physics_seconds": 7.283977430008235,
+  "non_grid_physics_fraction": 0.768718416234923,
+  "grid_evaluation_wall_seconds": 3.9351956539976527,
+  "grid_non_simulator_seconds": 1.7436911960030557,
+  "combined_grid_and_non_grid_budget_seconds": 11.219173084005888,
+  "non_grid_fraction_of_combined_budget": 0.6492436987528352,
+  "physics_simulations_per_second": 98037.4413649792,
+  "equivalent_candidate_rows_per_second": 297399.12263121386,
+  "training_wall_seconds": 18.914884003002953,
+  "iterations": {
+    "1": {
+      "new_rows": 7200,
+      "training_rows": 7200,
+      "final_training_cross_entropy": 0.9391458179571125
+    }
+  },
+  "comparison_reference": "physics_fused_2p81m_prod_96k_rerun_2026-12-24.json",
+  "measurement_context": "Single current run; machine load was not independently measured."
+}

@@ -57,7 +57,7 @@ def test_grid_physics_matches_reference_and_simulates_every_actual_collision():
         (actual.velocities.v, expected.velocities.v),
         (actual.velocities.theta, expected.velocities.theta),
     ):
-        np.testing.assert_allclose(actual_values, expected_values, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(actual_values, expected_values, rtol=0, atol=1e-5)
     np.testing.assert_array_equal(
         scoring.get_net_score_for_team(actual, 0),
         scoring.get_net_score_for_team(expected, 0),
@@ -73,6 +73,58 @@ def test_grid_physics_matches_reference_and_simulates_every_actual_collision():
     ).reshape(mask.shape)
     assert not np.any(moved_stones & ~mask)
     assert np.any(~mask)
+
+
+def test_grid_speed_reuse_matches_reference_with_single_collision(monkeypatch):
+    num_states = 4
+    x = np.full((num_states, 1), 30.0)
+    y = np.full((num_states, 1), 2.5)
+    sheets = state.SheetStates(
+        first_team=np.array([0, 1, 0, 1]),
+        x=x,
+        y=y,
+        rotation_directions=np.zeros_like(x, dtype=np.int8),
+        velocities=state.Velocities(v=np.zeros_like(x), theta=np.zeros_like(x)),
+    )
+    angles, speeds = np.meshgrid(
+        np.linspace(-6.0, 6.0, 20), np.linspace(1.8, 3.2, 20), indexing="ij"
+    )
+    throws = state.Throws(
+        angle_deg=angles.ravel(),
+        speed=speeds.ravel(),
+        turn=np.tile(np.repeat([-1, 1], 10), 20),
+        team=np.zeros(400, dtype=np.int8),
+    )
+
+    original_kernel = physics_grid._apply_one_collision_speed_scaling_kernel
+    reused_rows = []
+
+    def count_reused_rows(*args):
+        original_kernel(*args)
+        reused_rows.append(int(np.count_nonzero(args[-1])))
+
+    monkeypatch.setattr(
+        physics_grid, "_apply_one_collision_speed_scaling_kernel", count_reused_rows
+    )
+    actual = physics_grid.run_grid_until_stopping(sheets, throws)
+    expected = _reference(sheets, throws)
+
+    assert sum(reused_rows) > 0
+    np.testing.assert_array_equal(actual.first_team, expected.first_team)
+    np.testing.assert_array_equal(
+        actual.rotation_directions, expected.rotation_directions
+    )
+    for actual_values, expected_values in (
+        (actual.x, expected.x),
+        (actual.y, expected.y),
+        (actual.velocities.v, expected.velocities.v),
+        (actual.velocities.theta, expected.velocities.theta),
+    ):
+        np.testing.assert_allclose(actual_values, expected_values, rtol=0, atol=1e-5)
+    np.testing.assert_array_equal(
+        scoring.get_net_score_for_team(actual, 0),
+        scoring.get_net_score_for_team(expected, 0),
+    )
 
 
 def test_grid_physics_requires_resting_sheet_states():

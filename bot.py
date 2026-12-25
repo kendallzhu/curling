@@ -3,6 +3,8 @@ import math
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
+from numba import njit, prange
+
 from state import (
     Throw,
     Throws,
@@ -101,12 +103,55 @@ class RobustThrowSelectionBatch:
     candidate_indices: np.ndarray
     selected_exact_scores: np.ndarray
     noisy_throws: Throws
-    noisy_states: SheetStates
+    noisy_states: SheetStates | None
     probabilities: np.ndarray
     exact_offset: int
     perturbed_probabilities: np.ndarray
     num_selected: int
     num_sims: int
+
+
+@njit(cache=True, parallel=True)
+def _expand_robust_perturbation_rows_kernel(
+    top_candidates,
+    scores,
+    num_sims,
+    num_perturbed,
+    candidate_angle,
+    candidate_speed,
+    candidate_turn,
+    candidate_team,
+    angle_offsets,
+    speed_offsets,
+    candidate_indices,
+    selected_exact_scores,
+    noisy_angle,
+    noisy_speed,
+    noisy_turn,
+    noisy_team,
+):
+    """Fuse candidate/state mapping and expansion into perturbed throw rows."""
+    num_selected = top_candidates.shape[0]
+    for selected_state in prange(num_selected * num_sims):
+        selected_index = selected_state // num_sims
+        state_index = selected_state - selected_index * num_sims
+        candidate_index = top_candidates[selected_index, state_index]
+        candidate_row = candidate_index * num_sims + state_index
+        candidate_indices[selected_state] = candidate_row
+        selected_exact_scores[selected_state] = scores[
+            candidate_index, state_index
+        ]
+        noisy_start = selected_state * num_perturbed
+        for perturb_index in range(num_perturbed):
+            row = noisy_start + perturb_index
+            noisy_angle[row] = candidate_angle[candidate_row] + angle_offsets[
+                perturb_index
+            ]
+            noisy_speed[row] = candidate_speed[candidate_row] + speed_offsets[
+                perturb_index
+            ]
+            noisy_turn[row] = candidate_turn[candidate_row]
+            noisy_team[row] = candidate_team[candidate_row]
 
 
 def prepare_robust_throw_selection(
@@ -116,6 +161,7 @@ def prepare_robust_throw_selection(
     exact_scores: np.ndarray,
     perturbations: ThrowPerturbations = DEFAULT_THROW_PERTURBATIONS,
     top_fraction: float = 0.05,
+    include_noisy_states: bool = True,
 ) -> RobustThrowSelectionBatch:
     """Prepare the non-exact outcome rows without running their simulations.
 
@@ -135,10 +181,6 @@ def prepare_robust_throw_selection(
     scores = np.asarray(exact_scores).reshape(num_candidates, num_sims)
     num_selected = max(1, math.ceil(num_candidates * top_fraction))
     top_candidates = np.argsort(scores, axis=0)[-num_selected:]
-    sim_indices = np.broadcast_to(np.arange(num_sims), top_candidates.shape)
-    candidate_indices = (top_candidates * num_sims + sim_indices).ravel()
-    selected_exact_scores = scores[top_candidates, sim_indices].ravel()
-
     probabilities = np.asarray(perturbations.probabilities)
     exact_offset = int(perturbations.exact_outcome_indices()[0])
     perturbed_angles = np.delete(
@@ -149,18 +191,42 @@ def prepare_robust_throw_selection(
     )
     perturbed_probabilities = np.delete(probabilities, exact_offset)
     num_perturbed = perturbed_probabilities.size
-    repeated_indices = np.repeat(candidate_indices, num_perturbed)
+    candidate_indices = np.empty(top_candidates.size, dtype=np.int64)
+    selected_exact_scores = np.empty(top_candidates.size, dtype=np.float64)
     noisy_throws = Throws(
-        angle_deg=candidate_throws.angle_deg[repeated_indices]
-        + np.tile(perturbed_angles, candidate_indices.size),
-        speed=candidate_throws.speed[repeated_indices]
-        + np.tile(perturbed_speeds, candidate_indices.size),
-        turn=candidate_throws.turn[repeated_indices],
-        team=candidate_throws.team[repeated_indices],
+        angle_deg=np.empty(candidate_indices.size * num_perturbed, dtype=np.float64),
+        speed=np.empty(candidate_indices.size * num_perturbed, dtype=np.float64),
+        turn=np.empty(
+            candidate_indices.size * num_perturbed,
+            dtype=candidate_throws.turn.dtype,
+        ),
+        team=np.empty(
+            candidate_indices.size * num_perturbed,
+            dtype=candidate_throws.team.dtype,
+        ),
     )
-    noisy_states = take_sheet_states(
-        sheet_states, np.repeat(sim_indices.ravel(), num_perturbed)
+    _expand_robust_perturbation_rows_kernel(
+        np.ascontiguousarray(top_candidates, dtype=np.int64),
+        np.ascontiguousarray(scores, dtype=np.float64),
+        num_sims,
+        num_perturbed,
+        np.ascontiguousarray(candidate_throws.angle_deg, dtype=np.float64),
+        np.ascontiguousarray(candidate_throws.speed, dtype=np.float64),
+        np.ascontiguousarray(candidate_throws.turn),
+        np.ascontiguousarray(candidate_throws.team),
+        np.ascontiguousarray(perturbed_angles, dtype=np.float64),
+        np.ascontiguousarray(perturbed_speeds, dtype=np.float64),
+        candidate_indices,
+        selected_exact_scores,
+        noisy_throws.angle_deg,
+        noisy_throws.speed,
+        noisy_throws.turn,
+        noisy_throws.team,
     )
+    noisy_states = None
+    if include_noisy_states:
+        noisy_state_indices = np.repeat(candidate_indices % num_sims, num_perturbed)
+        noisy_states = take_sheet_states(sheet_states, noisy_state_indices)
     return RobustThrowSelectionBatch(
         sheet_states=sheet_states,
         candidate_throws=candidate_throws,

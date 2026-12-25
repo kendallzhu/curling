@@ -22,6 +22,7 @@ import curling_nn
 import dataset
 import nn
 import physics
+import physics_grid
 import scoring
 import state
 from bot import (
@@ -571,17 +572,11 @@ def _policy_outcome_scores(
         outputs = model.run(normalizer.normalize(features)[:, :, None])
         scores = model.expected_score(outputs).reshape(-1)
         return scores if team == 0 else -scores
-    actual_scores = scoring.get_net_score_for_team(candidate_states, team)
     if policy == "safe_greedy":
-        return 0.5 * (
-            actual_scores
-            + scoring.get_worst_net_score_if_own_house_stone_removed(
-                candidate_states, team
-            )
-        )
+        return scoring.get_safe_net_score(candidate_states, team)
     if policy != "greedy":
         raise ValueError(f"unknown throw policy {policy!r}")
-    return actual_scores
+    return scoring.get_net_score_for_team(candidate_states, team)
 
 
 def _make_training_rollout_groups(
@@ -647,7 +642,17 @@ def _generate_batched_training_rollouts(
     groups = _make_training_rollout_groups(config=config, rng=rng)
     for throw_index in range(config.max_stones - config.start_turn):
         final_throw = throw_index == config.max_stones - config.start_turn - 1
-        active: list[tuple[int, np.ndarray, state.SheetStates, int, str, state.Throws, state.SheetStates]] = []
+        active: list[
+            tuple[
+                int,
+                np.ndarray,
+                state.SheetStates,
+                int,
+                str,
+                state.Throws,
+                state.Throws,
+            ]
+        ] = []
         selections: list[state.Throws] = []
         for group_index, group in enumerate(groups):
             group.visited.append(group.current)
@@ -674,18 +679,57 @@ def _generate_batched_training_rollouts(
                 continue
             search_states = state.take_sheet_states(group.current, search_indices)
             searcher = group.final_searcher if final_throw else group.searcher
-            candidate_throws, candidate_states = searcher.get_throws_for_num_sims(
-                team=team, sheet_states=search_states
+            grid_throws = searcher.get_throws(team)
+            candidate_throws = physics_grid.repeat_grid_throws(
+                grid_throws, search_states.x.shape[0]
             )
-            active.append((group_index, search_indices, search_states, team, policy, candidate_throws, candidate_states))
+            active.append(
+                (
+                    group_index,
+                    search_indices,
+                    search_states,
+                    team,
+                    policy,
+                    candidate_throws,
+                    grid_throws,
+                )
+            )
 
-        exact = _run_physics_requests([
-            (candidate_states, candidate_throws)
-            for _, _, _, _, _, candidate_throws, candidate_states in active
-        ])
+        exact = []
+        grid_caches = []
+        for active_group in active:
+            search_states, grid_throws = active_group[2], active_group[6]
+            if config.robust_top_fraction is None:
+                exact.append(
+                    physics_grid.run_grid_until_stopping(search_states, grid_throws)
+                )
+                grid_caches.append(None)
+            else:
+                exact_result, grid_cache = physics_grid.run_grid_until_stopping(
+                    search_states,
+                    grid_throws,
+                    return_cache=True,
+                    cache_angle_margin_deg=max(
+                        abs(offset)
+                        for offset in config.perturbations.angle_offsets_deg
+                    ),
+                )
+                exact.append(exact_result)
+                grid_caches.append(grid_cache)
         prepared_batches = []
         prepared_owners = []
-        for index, (group_index, search_indices, search_states, team, policy, candidates, _) in enumerate(active):
+        can_reuse_grid_cache = bool(grid_caches) and all(
+            cache is not None for cache in grid_caches
+        )
+        for index, (
+            group_index,
+            search_indices,
+            search_states,
+            team,
+            policy,
+            candidates,
+            grid_throws,
+        ) in enumerate(active):
             exact_scores = _policy_outcome_scores(
                 policy=policy,
                 team=team,
@@ -698,7 +742,7 @@ def _generate_batched_training_rollouts(
                 if policy == "model" and config.exploration_temperature is not None:
                     raise ValueError("temperature requires robust_top_fraction")
                 num_states = search_states.x.shape[0]
-                num_candidates = candidates.angle_deg.size // num_states
+                num_candidates = grid_throws.angle_deg.size
                 winners = exact_scores.reshape(num_candidates, num_states).argmax(axis=0)
                 chosen = winners * num_states + np.arange(num_states)
                 selected = state.Throws(
@@ -715,15 +759,39 @@ def _generate_batched_training_rollouts(
                     exact_scores=exact_scores,
                     perturbations=config.perturbations,
                     top_fraction=config.robust_top_fraction,
+                    include_noisy_states=not can_reuse_grid_cache,
                 )
                 prepared_batches.append(prepared)
                 prepared_owners.append(index)
 
         if prepared_batches:
-            noisy_results = _run_physics_requests([
-                (prepared.noisy_states, prepared.noisy_throws)
-                for prepared in prepared_batches
-            ])
+            prepared_owners_and_caches = [
+                (owner, grid_caches[owner]) for owner in prepared_owners
+            ]
+            if all(cache is not None for _, cache in prepared_owners_and_caches):
+                noisy_results = [
+                    physics_grid.run_perturbed_grid_until_stopping(
+                        prepared.sheet_states,
+                        active[owner][6],
+                        prepared.noisy_throws,
+                        prepared.candidate_indices,
+                        prepared.perturbed_probabilities.size,
+                        cache,
+                        max_batch_rows=_SELF_PLAY_PHYSICS_BATCH_ROWS,
+                    )
+                    for prepared, (owner, cache) in zip(
+                        prepared_batches, prepared_owners_and_caches
+                    )
+                ]
+            else:
+                if any(prepared.noisy_states is None for prepared in prepared_batches):
+                    raise AssertionError(
+                        "uncached robust physics requires prepared noisy sheet states"
+                    )
+                noisy_results = _run_physics_requests([
+                    (prepared.noisy_states, prepared.noisy_throws)
+                    for prepared in prepared_batches
+                ])
             for prepared, owner, noisy_states in zip(
                 prepared_batches, prepared_owners, noisy_results
             ):

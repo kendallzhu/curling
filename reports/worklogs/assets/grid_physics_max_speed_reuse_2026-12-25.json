@@ -1,0 +1,38 @@
+{
+  "run_name": "grid_physics_max_speed_reuse_2026-12-25",
+  "seed": 20261224,
+  "states": 32,
+  "maximum_stones_per_state": 10,
+  "grid_throws": 800,
+  "candidate_rows": 25600,
+  "collision_rows": 12619,
+  "no_collision_rows_skipped": 12981,
+  "analytically_reused_rows": 9338,
+  "max_position_delta_m": 8.669225839419425e-07,
+  "max_speed_delta_m_per_s": 0.0,
+  "max_heading_delta_rad": 5.7334523351215694e-08,
+  "score_mismatches": 0,
+  "measurements": [
+    {
+      "repeat": 1,
+      "collision_only_seconds": 0.28091037400008645,
+      "max_speed_reuse_seconds": 0.11888760099827778,
+      "speedup": 2.3628231341311676
+    },
+    {
+      "repeat": 2,
+      "max_speed_reuse_seconds": 0.11887733199910144,
+      "collision_only_seconds": 0.28212851699936436,
+      "speedup": 2.3732743009533297
+    },
+    {
+      "repeat": 3,
+      "collision_only_seconds": 0.2890426239973749,
+      "max_speed_reuse_seconds": 0.12366491200009477,
+      "speedup": 2.337305055432
+    }
+  ],
+  "median_collision_only_seconds": 0.28212851699936436,
+  "median_max_speed_reuse_seconds": 0.11888760099827778,
+  "median_speedup": 2.3628231341311676
+}

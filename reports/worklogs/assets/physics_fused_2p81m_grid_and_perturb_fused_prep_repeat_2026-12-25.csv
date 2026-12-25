@@ -1,0 +1,3 @@
+run,physics_simulations,physics_seconds,training_wall_seconds,equivalent_candidate_rows_per_second
+Prior tiled training physics,2818000,15.610817527998734,24.140093034999154,180515.85030353375
+Max-speed one-collision reuse,439914,6.406099832078326,23.28252976701333,439893.23829906015
