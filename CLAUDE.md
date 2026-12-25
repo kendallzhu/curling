@@ -17,6 +17,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 - `constants.py` – Sheet geometry, physical constants, throw bounds, turn options, and default paths under `weights/` and `datasets/`.
 - `physics.py` – Backend facade. Stopping and ordinary next-event calls use `physics_numba_fused` (float64). Collision-event capture still uses `deprecated.physics_numba` because the trajectory views need event indices. The pure-NumPy reference backend is `scratch.physics_numpy` and is exposed as `run_until_stopping_np` and `run_to_next_collision_or_stop_np`.
 - `physics_numba_fused.py` – Production fused Numba collision and motion simulation.
+- `physics_grid.py` – Collision-aware fixed-sheet throw-grid evaluation used by production training and evaluation searches.
 - `deprecated/physics_numba.py` and `deprecated/physics_numba_optimized.py` – Retired non-fused backends. The first remains imported only for collision-event capture; use the fused facade for standard physics.
 - `scratch/physics_numpy.py` – Slower readable reference implementation; not part of the main runtime path.
 - `scoring.py` – Actual curling scoring: `get_score` and `get_net_score_for_team`.
@@ -25,6 +26,7 @@ Vectorized curling simulation with Numba physics, actual scoring, grid-search an
 
 - `bot.py` – Throw generation and policies.
   - `ThrowsGridSearcher` generates candidate throws in candidate-major/state-minor order.
+  - Exact grid candidates use `physics_grid`; random and perturbed releases use the ordinary simulator.
   - `RandomThrows` generates random candidates.
   - `score_throws_by_net_score` runs physics and scores candidates.
   - `get_throw_grid_search` chooses a throw by weighted release-perturbation robustness.

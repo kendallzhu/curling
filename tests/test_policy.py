@@ -42,6 +42,45 @@ def test_value_policy_should_score_from_throwing_team_perspective(monkeypatch):
     np.testing.assert_array_equal(scores, [2.0, -2.0])
 
 
+def test_argmax_grid_policy_uses_collision_aware_physics(monkeypatch):
+    sheet_states = state.empty_board(2)
+    calls = []
+
+    def run_grid(grid_states, grid_throws):
+        calls.append((grid_states.x.shape[0], grid_throws.angle_deg.size))
+        return state.empty_board(
+            grid_states.x.shape[0] * grid_throws.angle_deg.size
+        )
+
+    def reject_full_simulation(**kwargs):
+        raise AssertionError("grid scoring should use collision-aware physics")
+
+    def return_first_candidate(**kwargs):
+        n = kwargs["sheet_states"].x.shape[0]
+        return (
+            state.Throws(
+                angle_deg=np.zeros(n), speed=np.zeros(n),
+                turn=np.zeros(n, dtype=int), team=np.zeros(n, dtype=int),
+            ),
+            np.zeros(n),
+            np.zeros(n),
+        )
+
+    monkeypatch.setattr(bot.physics_grid, "run_grid_until_stopping", run_grid)
+    monkeypatch.setattr(bot.physics, "run_until_stopping", reject_full_simulation)
+    monkeypatch.setattr(
+        bot, "_select_robust_throws_and_scores", return_first_candidate
+    )
+    policy = bot.ArgmaxThrowPolicy(
+        scoring_function=bot.score_throws_by_net_score,
+        throw_searcher=bot.ThrowsGridSearcher(2, 2, rng=np.random.default_rng(3)),
+    )
+
+    policy.make_throws_and_scores(sheet_states, team=0)
+
+    assert calls == [(2, 8)]
+
+
 def test_robust_throw_selection_should_prefer_consistency_over_fragile_peak():
     """A throw that is solid across angle offsets beats a throw with a fragile exact peak."""
     sheet = state.empty_board(1)

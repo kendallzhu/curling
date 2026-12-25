@@ -31,6 +31,25 @@
   <main>
     <article class="entry">
       <time datetime="2026-12-24">2026-12-24</time>
+      <h2>2.81m-simulation fused/96k rerun after collision-aware grid physics</h2>
+      <p>The seed-42, 2.818m-row run with fused physics and a 96k cap measured 180.5k simulations per second, compared with 162.7k in the pre-optimization run (10.9% higher throughput). Physics time fell 9.9% and total checkpoint time fell 5.5%; both runs used 50 physics calls, and machine load was not independently measured.</p>
+      <figure>
+        <img src="assets/physics_fused_2p81m_prod_96k_rerun_2026-12-24.png" alt="Fused 96k physics throughput before and after collision-aware grid physics">
+        <figcaption>Current run <code>physics_fused_2p81m_prod_96k_rerun_2026-12-24</code>; seed 42; 1,000 states; one checkpoint; 10×10 grid; 10 training epochs. The comparison uses only the production fused backend at the same 96k cap: prior run <code>physics_fused_2p81m_rerun_2026-12-24</code> and current run. One warm-up simulation was excluded. Axes: benchmark run and physics backend throughput (simulations/s). The current run processed 2,818,000 rows in 15.61 seconds of physics time and 24.14 seconds total; previous values were 17.32 and 25.55 seconds. Source data: <a href="assets/physics_fused_2p81m_prod_96k_rerun_2026-12-24.json">JSON</a> and <a href="assets/physics_fused_2p81m_prod_96k_rerun_2026-12-24.csv">CSV</a>; reproduction: <a href="../../scratch/rerun_production_fused_96k_2p81m.py">scratch/rerun_production_fused_96k_2p81m.py</a>.</figcaption>
+      </figure>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
+      <h2>Production throw-grid searches use collision-aware physics</h2>
+      <p>Production self-play, sequential-training, value-data, evaluation, and calibration grid searches now route exact candidate evaluation through collision-aware physics. On a 20×20 fixed-sheet benchmark, median time was 0.267 seconds versus 0.415 seconds for full-batch simulation (1.55× faster), with no score mismatches or missed collisions.</p>
+      <figure>
+        <img src="assets/grid_physics_prod_2026-12-24.png" alt="Median time for full-batch versus collision-aware production throw-grid evaluation">
+        <figcaption>Benchmark <code>grid_physics_prod_2026-12-24</code>; 32 synthetic stationary sheets with up to 10 stones each; 800 throws; 25,600 throw-and-sheet rows; seed 20261224; three repeats. Axes: evaluation path and median wall-clock time (seconds). The collision-aware path skipped 12,981 proven no-collision rows; final states matched within 5.7×10⁻¹⁴ m and scores matched exactly. Source data: <a href="assets/grid_physics_prod_2026-12-24.json">JSON</a> and <a href="assets/grid_physics_prod_2026-12-24.csv">CSV</a>; reproduction: <a href="../../scratch/benchmark_grid_physics.py">scratch/benchmark_grid_physics.py</a>.</figcaption>
+      </figure>
+      <p>Dispatch coverage includes shared argmax scoring, sequential-training search and diagnostics, and the grid segment of value-data generation; self-play grid selection already used this path. Core verification: 166 passed, 2 skipped.</p>
+    </article>
+    <article class="entry">
+      <time datetime="2026-12-24">2026-12-24</time>
       <h2>Two-minute self-play rerun with collision-aware grid physics</h2>
       <p>The optimized rerun processed 22.436 million physics rows in 206.0 seconds, down from 267.1 seconds on the same configuration (22.8% less wall time). Physics time fell from 188.7 to 138.4 seconds, throughput rose from 118.9k to 162.1k simulations per second, and both iterations produced identical row counts and training cross-entropies.</p>
       <figure>

@@ -29,6 +29,7 @@ from constants import (
 import nn
 import scoring
 import physics
+import physics_grid
 import curling_nn
 
 
@@ -456,10 +457,22 @@ class ArgmaxThrowPolicy(CurlingPolicy):
         scoring_function: Callable[[SheetStates, Throws], np.ndarray],
         throw_searcher: ThrowSearcher,
         random_action_prob: float = 0.0,
+        grid_scoring_function: Callable[[SheetStates, Throws], np.ndarray] | None = None,
     ):
         self.scoring_function = scoring_function
         self.random_action_prob = random_action_prob
         self.throw_searcher = throw_searcher
+        if (
+            grid_scoring_function is None
+            and scoring_function is score_throws_by_net_score
+        ):
+            def score_grid_states(final_states, throws):
+                return scoring.get_net_score_for_team(
+                    final_states, int(throws.team[0])
+                )
+
+            grid_scoring_function = score_grid_states
+        self.grid_scoring_function = grid_scoring_function
 
     @classmethod
     def max_single_turn_score(
@@ -483,10 +496,9 @@ class ArgmaxThrowPolicy(CurlingPolicy):
     ):
         max_stones = neural_network.num_stones
 
-        def scoring_function(sheet_states: SheetStates, throws: Throws) -> np.ndarray:
-            final_states = physics.run_until_stopping(
-                sheet_states=add_stones_from_throws(sheet_states, throws)
-            )
+        def score_final_states(
+            final_states: SheetStates, throws: Throws
+        ) -> np.ndarray:
             if final_states.x.shape[1] >= max_stones:
                 # Self-play never trains on full boards; the last throw is scored exactly.
                 return scoring.get_net_score_for_team(final_states, int(throws.team[0]))
@@ -497,10 +509,17 @@ class ArgmaxThrowPolicy(CurlingPolicy):
             expected = neural_network.expected_score(nn_output)
             return np.where(throws.team == 0, 1, -1) * expected
 
+        def scoring_function(sheet_states: SheetStates, throws: Throws) -> np.ndarray:
+            final_states = physics.run_until_stopping(
+                sheet_states=add_stones_from_throws(sheet_states, throws)
+            )
+            return score_final_states(final_states, throws)
+
         return cls(
             scoring_function=scoring_function,
             throw_searcher=throw_searcher,
             random_action_prob=random_action_prob,
+            grid_scoring_function=score_final_states,
         )
 
     def make_throws_and_scores(
@@ -513,10 +532,27 @@ class ArgmaxThrowPolicy(CurlingPolicy):
         randomly_pick_between_top_n: int = 2,
         random_candidates_must_be_within: float = 0.1,
     ) -> tuple[Throws, np.ndarray, np.ndarray]:
-        repeated_throws, tiled_starting_states = self.throw_searcher.get_throws_for_num_sims(
-            team=team, sheet_states=sheet_states
-        )
-        scores = self.scoring_function(tiled_starting_states, repeated_throws)
+        if (
+            isinstance(self.throw_searcher, ThrowsGridSearcher)
+            and self.grid_scoring_function is not None
+            and sheet_states.x.shape[0] > 0
+        ):
+            grid_throws = self.throw_searcher.get_throws(team)
+            repeated_throws = physics_grid.repeat_grid_throws(
+                grid_throws, sheet_states.x.shape[0]
+            )
+            tiled_starting_states = tile_sheet_states(
+                sheet_states, grid_throws.angle_deg.size
+            )
+            final_states = physics_grid.run_grid_until_stopping(
+                sheet_states, grid_throws
+            )
+            scores = self.grid_scoring_function(final_states, repeated_throws)
+        else:
+            repeated_throws, tiled_starting_states = self.throw_searcher.get_throws_for_num_sims(
+                team=team, sheet_states=sheet_states
+            )
+            scores = self.scoring_function(tiled_starting_states, repeated_throws)
         return _select_robust_throws_and_scores(
             sheet_states=sheet_states,
             candidate_throws=repeated_throws,

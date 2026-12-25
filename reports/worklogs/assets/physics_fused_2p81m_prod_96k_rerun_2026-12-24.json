@@ -1,0 +1,33 @@
+{
+  "run_name": "physics_fused_2p81m_prod_96k_rerun_2026-12-24",
+  "config": {
+    "seed": 42,
+    "states": 1000,
+    "checkpoints": 1,
+    "grid_size": [
+      10,
+      10
+    ],
+    "training_epochs": 10,
+    "physics_backend": "physics_numba_fused.run_until_stopping",
+    "physics_batch_cap_rows": 96000,
+    "initial_model_path": "weights/self_play/2026-12-22_selfplay_final_throw_distribution_v3/checkpoints/m_20.npz",
+    "numba_warmup_simulations": 1,
+    "warmup_included_in_timing": false
+  },
+  "physics_calls": 50,
+  "physics_simulations": 2818000,
+  "maximum_batch_rows": 96000,
+  "physics_seconds": 15.610817527998734,
+  "physics_simulations_per_second": 180515.85030353375,
+  "training_wall_seconds": 24.140093034999154,
+  "iterations": {
+    "1": {
+      "new_rows": 7200,
+      "training_rows": 7200,
+      "final_training_cross_entropy": 0.9391458179571125
+    }
+  },
+  "comparison_reference": "physics_fused_2p81m_rerun_2026-12-24.json",
+  "measurement_context": "Single current run; machine load was not independently measured."
+}

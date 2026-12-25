@@ -2,6 +2,7 @@ import json
 import numpy as np
 
 import data_generation
+import sequential_training as production_sequential
 from scratch import sequential_training as sequential
 
 
@@ -23,6 +24,29 @@ def test_seeded_experiment_setup_should_repeat_states_and_throws():
     second_throws, _ = second.searcher.get_throws_for_num_sims(team=1, sheet_states=second_states)
     np.testing.assert_array_equal(first_throws.speed, second_throws.speed)
     np.testing.assert_array_equal(first_throws.y_val, second_throws.y_val)
+
+
+def test_production_sequential_grid_search_uses_collision_aware_physics(monkeypatch):
+    sheet_states = sequential.state.empty_board(2)
+    calls = []
+    run_grid = production_sequential.physics_grid.run_grid_until_stopping
+
+    def record_grid_call(states, throws):
+        calls.append((states.x.shape[0], throws.angle_deg.size))
+        return run_grid(states, throws)
+
+    monkeypatch.setattr(
+        production_sequential.physics_grid,
+        "run_grid_until_stopping",
+        record_grid_call,
+    )
+    production_sequential.choose_greedy_throws(
+        sheet_states,
+        production_sequential.ThrowsGridSearcher(2, 2, rng=np.random.default_rng(4)),
+        team=0,
+    )
+
+    assert calls == [(2, 8)]
 
 
 def test_state_generator_report_should_list_available_and_removed_versions(capsys):

@@ -19,6 +19,7 @@ import data_generation
 import dataset
 import nn
 import physics
+import physics_grid
 import scoring
 import state
 import stats
@@ -644,11 +645,35 @@ def _candidate_results(sheet_states, throws, tiled_states):
     )
 
 
+def _searcher_candidate_results(sheet_states, team, searcher):
+    if isinstance(searcher, ThrowsGridSearcher):
+        grid_throws = searcher.get_throws(team)
+        repeated_throws = physics_grid.repeat_grid_throws(
+            grid_throws, sheet_states.x.shape[0]
+        )
+        tiled_states = state.tile_sheet_states(
+            sheet_states, grid_throws.angle_deg.size
+        )
+        final_states = physics_grid.run_grid_until_stopping(
+            sheet_states, grid_throws
+        )
+        return repeated_throws, tiled_states, final_states
+
+    throws, tiled_states = searcher.get_throws_for_num_sims(
+        team=team, sheet_states=sheet_states
+    )
+    return throws, tiled_states, _candidate_results(
+        sheet_states, throws, tiled_states
+    )
+
+
 def _choose_throw(sheet_states, team, searcher, scorer, perturbations, top_fraction):
-    throws, tiled = searcher.get_throws_for_num_sims(team=team, sheet_states=sheet_states)
     n = sheet_states.x.shape[0]
     if n == 0:
         return state.Throws(*(np.array([]) for _ in range(4)))
+    throws, tiled, exact_results = _searcher_candidate_results(
+        sheet_states, team, searcher
+    )
 
     def score_throws(states, candidate_throws):
         return np.asarray(scorer(_candidate_results(states, candidate_throws, states), team))
@@ -656,7 +681,7 @@ def _choose_throw(sheet_states, team, searcher, scorer, perturbations, top_fract
     return select_robust_throws(
         sheet_states=sheet_states,
         candidate_throws=throws,
-        exact_scores=score_throws(tiled, throws),
+        exact_scores=np.asarray(scorer(exact_results, team)),
         scoring_function=score_throws,
         perturbations=perturbations,
         top_fraction=top_fraction,
@@ -679,11 +704,8 @@ def model_candidate_diagnostics(
     sheet_states, model, normalizer, *, max_stones: int, searcher, team: int
 ) -> dict[str, float]:
     """Compare predictions with immediate outcomes for every candidate."""
-    throws, tiled = searcher.get_throws_for_num_sims(
-        team=team, sheet_states=sheet_states
-    )
     n = sheet_states.x.shape[0]
-    result = _candidate_results(sheet_states, throws, tiled)
+    throws, _, result = _searcher_candidate_results(sheet_states, team, searcher)
     predictions = model.expected_score(
         model.run(
             normalizer.normalize(

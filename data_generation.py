@@ -6,6 +6,7 @@ import state
 import curling_nn
 import dataset
 import physics
+import physics_grid
 import scoring
 from dataset import TrainingData
 from bot import (
@@ -146,9 +147,15 @@ def best_throws_for_sheets(
     ] = score_throws_by_net_score,
 ) -> state.Throws:
     """Return the most robust throw using fixed weighted angle offsets."""
+    grid_scoring_function = None
+    if scoring_function is score_throws_by_actual_score:
+        grid_scoring_function = lambda final_states, throws: scoring.get_net_score_for_team(
+            final_states, int(throws.team[0])
+        )
     policy = ArgmaxThrowPolicy(
         scoring_function=scoring_function,
         throw_searcher=throw_searcher,
+        grid_scoring_function=grid_scoring_function,
     )
     return policy.make_throws(sheet_states, team)
 
@@ -172,15 +179,18 @@ def _grid_search_throws(
     for start in range(0, n, sheet_batch_size):
         idx = np.arange(start, min(start + sheet_batch_size, n))
         batch_states = state.take_sheet_states(sheet_states, idx)
-        grid_throws, grid_states = ThrowsGridSearcher(
-            *_VALUE_GRID_SIZE
-        ).get_throws_for_num_sims(team=team, sheet_states=batch_states)
+        grid_throws = ThrowsGridSearcher(*_VALUE_GRID_SIZE).get_throws(team)
+        repeated_grid_throws = physics_grid.repeat_grid_throws(
+            grid_throws, batch_states.x.shape[0]
+        )
         random_throws, random_states = RandomThrows(
             rng, _VALUE_RANDOM_THROWS
         ).get_throws_for_num_sims(team=team, sheet_states=batch_states)
-        candidate_throws = state.concat_throws([grid_throws, random_throws])
-        candidate_states = state.concat([grid_states, random_states])
-        scores = score_throws_by_net_score(candidate_states, candidate_throws)
+        candidate_throws = state.concat_throws([repeated_grid_throws, random_throws])
+        grid_final = physics_grid.run_grid_until_stopping(batch_states, grid_throws)
+        grid_scores = scoring.get_net_score_for_team(grid_final, team)
+        random_scores = score_throws_by_net_score(random_states, random_throws)
+        scores = np.concatenate((grid_scores, random_scores))
         parts.append(
             select_robust_throws(
                 sheet_states=batch_states,

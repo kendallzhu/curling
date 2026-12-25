@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from inline_snapshot import snapshot
 
+import data_generation as data_generation_module
 from constants import center_of_target_house
 from data_generation import (
     generate_random_sheet_state_for_turn,
@@ -142,11 +143,23 @@ def test_turn_state_generation_should_preserve_asymmetric_team_counts():
     assert sum(in_play for team, in_play in stones if team == 1) == 1
 
 
-def test_value_network_training_data_should_return_one_hot_score_targets():
+def test_value_network_training_data_should_return_one_hot_score_targets(monkeypatch):
     sheet_states = random_sheet_states(
         team1=1, team2=0, num_sims=2, rng=np.random.default_rng(0)
     )
     assert np.all(sheet_states.next_team_to_play() == 1)
+    grid_calls = []
+    run_grid = data_generation_module.physics_grid.run_grid_until_stopping
+
+    def record_grid_call(states, throws):
+        grid_calls.append((states.x.shape[0], throws.angle_deg.size))
+        return run_grid(states, throws)
+
+    monkeypatch.setattr(
+        data_generation_module.physics_grid,
+        "run_grid_until_stopping",
+        record_grid_call,
+    )
     data = value_network_training_data(
         sheet_states=sheet_states,
         team=1,
@@ -156,3 +169,4 @@ def test_value_network_training_data_should_return_one_hot_score_targets():
     assert data.raw_inputs.shape == (2, 1 + 6 * 2)
     assert data.answers.shape == (2, 3)
     np.testing.assert_array_equal(data.answers.sum(axis=1), 1)
+    assert grid_calls == [(2, 128)]
